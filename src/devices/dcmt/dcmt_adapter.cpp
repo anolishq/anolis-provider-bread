@@ -342,7 +342,9 @@ AdapterCallResult transmit(crumbs::Session &session, const inventory::InventoryD
                                                                                                                : 0u;
         if (read_i16_le(frame.payload, targets, command1) && read_i16_le(frame.payload, targets + 2u, command2) &&
             (command1 != 0 || command2 != 0) &&
-            session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_STATE, state_frame).ok() &&
+            // A side query: the command goes out whether or not it answers,
+            // and its failure must not arm a recovery that undoes the command (#265).
+            session.query_read_side(static_cast<uint8_t>(device.address), DCMT_OP_GET_STATE, state_frame).ok() &&
             state_frame.type_id == DCMT_TYPE_ID && state_frame.opcode == DCMT_OP_GET_STATE &&
             parse_state(state_frame.payload, state)) {
             for (const int motor : {1, 2}) {

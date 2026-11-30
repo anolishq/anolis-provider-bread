@@ -372,6 +372,42 @@ TEST(CrumbsSessionStats, StatsAreTrackedPerAddress) {
     EXPECT_EQ(session.stats_for(0x09u).failed, 1U);
 }
 
+// #265: a side query's failure is counted, but it neither marks the address
+// failed nor, with the next success, arms a recovery; a primary one does.
+TEST(CrumbsSessionRecovery, ASideQueryFailureArmsNoRecovery) {
+    FakeTransport transport;
+    Session session(transport, SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
+    ASSERT_TRUE(session.open());
+    RawFrame frame{0x01, 0x02, {0xAA}};
+    RawFrame reply;
+
+    transport.read_actions.push_back({SessionStatus::failure(SessionErrorCode::ReadFailed, "no reply"), {}});
+    EXPECT_FALSE(session.query_read_side(0x14u, 0x7Au, reply));
+    EXPECT_EQ(session.stats_for(0x14u).failed, 1U);
+    EXPECT_FALSE(session.last_op_failed(0x14u));
+    ASSERT_TRUE(session.send(0x14u, frame));
+    EXPECT_FALSE(session.recovery_pending(0x14u));
+    EXPECT_FALSE(session.take_recovery(0x14u));
+
+    // The same failure as a primary query does.
+    transport.read_actions.push_back({SessionStatus::failure(SessionErrorCode::ReadFailed, "no reply"), {}});
+    EXPECT_FALSE(session.query_read(0x14u, 0x80u, reply));
+    EXPECT_TRUE(session.last_op_failed(0x14u));
+    ASSERT_TRUE(session.send(0x14u, frame));
+    EXPECT_TRUE(session.recovery_pending(0x14u));
+    EXPECT_TRUE(session.take_recovery(0x14u));
+
+    // A side success does not end an outage either.
+    transport.send_actions.push_back(SessionStatus::failure(SessionErrorCode::WriteFailed, "NACK"));
+    EXPECT_FALSE(session.send(0x14u, frame));
+    const uint64_t ok_before = session.stats_for(0x14u).ok;
+    transport.read_actions.push_back({SessionStatus::success(), RawFrame{0x01, 0x7A, {0x00}}});
+    ASSERT_TRUE(session.query_read_side(0x14u, 0x7Au, reply));
+    EXPECT_TRUE(session.last_op_failed(0x14u));
+    EXPECT_FALSE(session.recovery_pending(0x14u));
+    EXPECT_EQ(session.stats_for(0x14u).ok, ok_before + 1) << "a side success counts in the stats";
+}
+
 TEST(CrumbsSessionRecovery, SuccessAfterFailureSetsRecoveryOnce) {
     FakeTransport transport;
     Session session(transport, SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});

@@ -48,6 +48,13 @@ bool already_zero(const DeviceAdapter &adapter, crumbs::Session &session, const 
 Result drive(crumbs::Session &session, const inventory::InventoryDevice &device) {
     const DeviceAdapter &adapter = adapter_for(device.type);
     Result result;
+    // A step that fails and a later one that succeeds arm a recovery, which
+    // would run this pass again at the next contact, after whatever the
+    // runtime then commands (#265). This pass is what a recovery runs, so a
+    // recovery it arms itself is consumed when it ends. One pending before it,
+    // or a failure on its last step, still stands.
+    const auto address = static_cast<uint8_t>(device.address);
+    const bool pending_before = session.recovery_pending(address);
     for (const SafeOutputStep &step : adapter.safe_output_steps()) {
         const AdapterCallResult sent = call(adapter, &session, device, step.function_id, step.args);
         if (sent.ok) {
@@ -69,6 +76,9 @@ Result drive(crumbs::Session &session, const inventory::InventoryDevice &device)
             result.failures += "; ";
         }
         result.failures += step.name + ": " + failure;
+    }
+    if (!pending_before) {
+        (void)session.take_recovery(address);
     }
     return result;
 }

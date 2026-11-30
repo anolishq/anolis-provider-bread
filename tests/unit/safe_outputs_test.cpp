@@ -155,6 +155,31 @@ TEST_F(SafeOutputsTest, OtherFailuresOfZeroSetpointsStillFailWithSetpointLimits)
     EXPECT_EQ(steps[2].wrong_mode_is_done_with_caps, 0u);
 }
 
+// #265: an I/O failure inside the pass, then a later step's success, would
+// arm a recovery that runs the pass again at the next contact, after the
+// runtime's own command. The pass consumes a recovery it armed itself.
+TEST_F(SafeOutputsTest, APassLeavesNoRecoveryItArmedItself) {
+    rlht.capability_profile.flags |= RLHT_CAP_SETPOINT_LIMITS;
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    bus->fail_state_reads(kRlhtAddr, 1);                   // its read-back fails once
+    const safe_outputs::Result result = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(result.ok);
+    EXPECT_FALSE(session->recovery_pending(kRlhtAddr)) << "the pass armed a recovery of itself";
+    EXPECT_FALSE(session->take_recovery(kRlhtAddr));
+
+    // A recovery already pending before the pass is someone else's: it stands.
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);
+    bus->fail_state_reads(kRlhtAddr, 1);
+    (void)safe_outputs::drive(*session, rlht);  // consumed, as above
+    crumbs::RawFrame reply;
+    bus->fail_state_reads(kRlhtAddr, 1);
+    EXPECT_FALSE(session->query_read(kRlhtAddr, RLHT_OP_GET_STATE, reply));
+    ASSERT_TRUE(session->query_read(kRlhtAddr, RLHT_OP_GET_STATE, reply));
+    ASSERT_TRUE(session->recovery_pending(kRlhtAddr));
+    (void)safe_outputs::drive(*session, rlht);
+    EXPECT_TRUE(session->recovery_pending(kRlhtAddr)) << "the pass consumed a recovery it did not arm";
+}
+
 TEST_F(SafeOutputsTest, AStepThatNeverArrivesIsReported) {
     // A frame lost every send, kConfirmedSends of them, is never applied.
     const safe_outputs::Result primed = safe_outputs::drive(*session, dcmt);  // gives GET_ACK a record

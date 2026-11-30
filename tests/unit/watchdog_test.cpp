@@ -376,6 +376,24 @@ TEST(WatchdogTest, QueryStatusParsesReply) {
     EXPECT_EQ(status.trip_count, 3u);
 }
 
+// #265: the refresh after a successful read or call queries as a side query:
+// its failure leaves the address unmarked. The keepalive's stays primary.
+TEST(WatchdogTest, AFailedSideStatusQueryLeavesTheAddressUnmarked) {
+    FakeTransport transport;
+    crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
+    ASSERT_TRUE(session.open());
+    const auto device = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG, 5000);
+    WatchdogStatus status;
+
+    transport.read_actions.push_back({crumbs::SessionStatus::failure(crumbs::SessionErrorCode::ReadFailed, "x"), {}});
+    EXPECT_FALSE(query_status(session, device, status, true));
+    EXPECT_FALSE(session.last_op_failed(0x14));
+
+    transport.read_actions.push_back({crumbs::SessionStatus::failure(crumbs::SessionErrorCode::ReadFailed, "x"), {}});
+    EXPECT_FALSE(query_status(session, device, status));
+    EXPECT_TRUE(session.last_op_failed(0x14));
+}
+
 TEST(WatchdogTest, QueryStatusRejectsWrongOpcode) {
     FakeTransport transport;
     crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
