@@ -270,6 +270,25 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
             append_u8(frame.payload, static_cast<uint8_t>(kd2));
             break;
         }
+        case 9: {  // set_pid_x1000: offered only with RLHT_CAP_PID_X1000
+            uint64_t gains[6] = {};
+            const char *names[6] = {"kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000", "kd2_x1000"};
+            for (int i = 0; i < 6; ++i) {
+                if (!get_arg_uint64(args, names[i], gains[i])) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                            "missing or invalid PID gain args (kp1/ki1/kd1/kp2/ki2/kd2_x1000, all uint64)"};
+                }
+                if (gains[i] > UINT16_MAX) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,
+                            "PID gain values must be in [0, 65535]"};
+                }
+            }
+            frame.opcode = RLHT_OP_SET_PID;
+            for (const uint64_t gain : gains) {
+                append_u16_le(frame.payload, static_cast<uint16_t>(gain));
+            }
+            break;
+        }
         case 4: {  // set_periods_ms
             uint64_t p1 = 0, p2 = 0;
             if (!get_arg_uint64(args, "period1_ms", p1) || !get_arg_uint64(args, "period2_ms", p2)) {

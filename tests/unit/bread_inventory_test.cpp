@@ -371,6 +371,25 @@ TEST(BreadInventoryTest, ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps) {
     }
 }
 
+// #217: set_pid_x1000 on RLHT only with PID tuning and RLHT_CAP_PID_X1000;
+// set_pid_x10 stays beside it.
+TEST(BreadInventoryTest, RlhtPidX1000OfferedOnlyWithTheX1000Cap) {
+    const uint32_t tuning = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_PID_TUNING;
+    const InventoryDevice without = queried_device(DeviceType::Rlht, tuning);
+    EXPECT_EQ(find_function(without, "set_pid_x1000"), nullptr);
+    EXPECT_NE(find_function(without, "set_pid_x10"), nullptr);
+
+    const InventoryDevice with = queried_device(DeviceType::Rlht, tuning | RLHT_CAP_PID_X1000);
+    const auto *fn = find_function(with, "set_pid_x1000");
+    ASSERT_NE(fn, nullptr);
+    EXPECT_EQ(fn->function_id(), 9u);
+    ASSERT_EQ(fn->args_size(), 6);
+    for (const auto &arg : fn->args()) {
+        EXPECT_EQ(arg.max_uint64(), 65535u) << arg.name();
+    }
+    EXPECT_NE(find_function(with, "set_pid_x10"), nullptr);
+}
+
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
     const uint32_t base = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_PID_TUNING;
 

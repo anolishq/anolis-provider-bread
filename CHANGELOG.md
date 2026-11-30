@@ -15,6 +15,11 @@ commit messages only.
 
 ### Added
 
+- RLHT `set_pid_x1000` (function 9), on firmware advertising
+  `RLHT_CAP_PID_X1000` (contracts 0.11, #217): the 12-byte SET_PID, six u16
+  gains x1000 (0 to 65.535), beside `set_pid_x10`, which still sends the
+  6-byte x10 form. Older firmware would read the wide form's first 6 bytes
+  as x10 gains, so the function is offered only where advertised.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
