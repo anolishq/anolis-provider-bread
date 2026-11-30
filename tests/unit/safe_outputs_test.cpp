@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 
 #include "crumbs/crumbs_canned_bus.hpp"
@@ -120,7 +121,8 @@ TEST_F(SafeOutputsTest, OtherFailuresOfZeroSetpointsStillFailWithSetpointLimits)
     rlht.capability_profile.flags |= RLHT_CAP_SETPOINT_LIMITS;
     ASSERT_TRUE(safe_outputs::drive(*session, rlht).ok);  // nothing kept from here on
 
-    for (const uint8_t reason : {BREAD_REFUSE_ESTOP, BREAD_REFUSE_WATCHDOG_TRIP, BREAD_REFUSE_FAULT}) {
+    for (const uint8_t reason :
+         std::initializer_list<uint8_t>{BREAD_REFUSE_ESTOP, BREAD_REFUSE_WATCHDOG_TRIP, BREAD_REFUSE_FAULT}) {
         SCOPED_TRACE(static_cast<int>(reason));
         bus->refuse_next(kRlhtAddr, reason);  // set_setpoints
         const safe_outputs::Result held = safe_outputs::drive(*session, rlht);
