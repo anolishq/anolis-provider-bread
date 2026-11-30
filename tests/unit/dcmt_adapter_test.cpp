@@ -758,6 +758,18 @@ TEST_F(DcmtAdapterTest, Call_SetSetpointLoop_TheBrakeCheckReadsTheTargets) {
     EXPECT_FALSE(braked.ok);
     EXPECT_EQ(braked.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
     EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
+
+    // Motor 2 braked: its target is read at offset 3, after the loop byte.
+    script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x02u, 0u));
+    transport.sent_frames.clear();
+    const auto motor2 = call(session, device, 4u,
+                             make_args({{"motor1_target", make_int64_val(0)},
+                                        {"motor2_target", make_int64_val(0x0100)},
+                                        {"loop", make_string_val("speed")}}));
+    EXPECT_FALSE(motor2.ok);
+    EXPECT_EQ(motor2.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
+    EXPECT_NE(motor2.error_message.find("motor2"), std::string::npos) << motor2.error_message;
+    EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
 }
 
 TEST_F(DcmtAdapterTest, Call_SetOpenLoop_ZeroIsSentWhileBraked) {
