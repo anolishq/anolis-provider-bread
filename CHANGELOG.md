@@ -20,11 +20,14 @@ commit messages only.
   `main` build against (#217). DCMT's module major is now 3, so the
   provider accepts only DCMT firmware built against contracts 0.13 or
   later, and refuses earlier firmware as `IncompatibleModuleMajor`, reported
-  missing. Upgrade the DCMT firmware with or before this release. RLHT's
-  module major stays 1. Under major 3, `set_speed_pid_x1000`'s gains mean
-  PWM per RPM of speed error (`kp`) and PWM per RPM-second (`ki`), and `kd`
-  is ignored; the payload is unchanged. Nothing else the provider sends or
-  reads changes.
+  missing. The provider then sends a refused board nothing: no safe outputs,
+  no watchdog arming and none of the runtime's calls, so a board left running
+  keeps doing what it was doing. Flash the DCMT firmware before deploying
+  this release. RLHT's module major stays 1. Under major 3,
+  `set_speed_pid_x1000`'s gains mean PWM per RPM of speed error (`kp`) and
+  PWM per RPM-second (`ki`), and `kd` is ignored; the payload is unchanged.
+  Nothing else the provider sends or reads changes. CRUMBS 0.16.2 and
+  contracts 0.9.1 are relicensed from AGPL-3.0-or-later to MPL-2.0.
 
 - The declared CMake minimum is now 3.24, in `CMakeLists.txt` and
   `CMakePresets.json`, matching `docs/build.md`. Every dependency fetch passes
