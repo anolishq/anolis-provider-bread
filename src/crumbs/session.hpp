@@ -214,6 +214,23 @@ public:
     SessionStatus query_read(uint8_t address, uint8_t reply_opcode, RawFrame &out);
 
     /**
+     * @brief query_read() for a side query: one sent after a successful read
+     * of the same device, such as GET_FAULTS or GET_INPUTS beside GET_STATE.
+     *
+     * Its outcome counts in the stats, but it neither marks the address
+     * failed nor arms a recovery: the device has just answered, so a failure
+     * here is not an outage, and a recovery would re-drive its safe outputs
+     * mid-run (anolis-provider-bread#265). A device that is really gone fails
+     * its primary read too.
+     */
+    SessionStatus query_read_side(uint8_t address, uint8_t reply_opcode, RawFrame &out);
+
+    /**
+     * @brief Whether a recovery is pending for one address, without consuming it.
+     */
+    bool recovery_pending(uint8_t address) const;
+
+    /**
      * @brief Return a copy of the cumulative I/O statistics for one address.
      *
      * Feeds per-device health (`DeviceHealth.last_seen` and the io_* metrics,
@@ -261,7 +278,9 @@ private:
 
     /** @brief Record one completed transport operation. Caller must hold
      * `mutex_`. */
-    void record_outcome(uint8_t address, const SessionStatus &status);
+    void record_outcome(uint8_t address, const SessionStatus &status, bool side = false);
+
+    SessionStatus query_read_impl(uint8_t address, uint8_t reply_opcode, RawFrame &out, bool side);
 
     Transport &transport_;
     SessionOptions options_;

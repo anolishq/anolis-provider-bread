@@ -79,6 +79,16 @@ commit messages only.
 
 ### Fixed
 
+- A failed operation inside the safe-output pass no longer makes the next
+  read or call run the pass again (#265). One failed step followed by a
+  successful one armed a recovery, and the recovery's pass then ran after the
+  runtime's own next command, undoing it while the call answered OK. The pass
+  now consumes a recovery it armed itself; one pending before it, or a
+  failure on its last step, still stands. The session also gains side
+  queries, for a query sent after a successful read of the same device: they
+  count in the stats but neither mark the address failed nor arm a recovery,
+  since the device has just answered.
+
 - On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
   Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
   refused as `WRONG_MODE` whenever the board is already in open loop, and the
