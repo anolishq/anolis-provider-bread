@@ -258,6 +258,8 @@ sdk::DeviceHealthExtra BreadProviderRuntime::device_health(const std::string& de
             const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
                                                                                    reading->second.received);
             extra.metrics["watchdog_armed"] = wd.armed ? "true" : "false";
+            // The firmware does not report the lease; this is what was armed.
+            extra.metrics["watchdog_lease"] = watchdog::uses_lease(*device) ? "true" : "false";
             extra.metrics["watchdog_timeout_ms"] = std::to_string(wd.timeout_ms);
             extra.metrics["watchdog_tripped"] = wd.tripped ? "true" : "false";
             extra.metrics["watchdog_trip_count"] = std::to_string(wd.trip_count);
@@ -318,7 +320,10 @@ sdk::AdapterReadResult BreadProviderRuntime::read(const std::string& device_id,
     if (device == nullptr) {
         return {false, adpp::Status::CODE_NOT_FOUND, "unknown device_id", {}};
     }
-    runtime::note_contact(device_id);
+    // Under a lease a read feeds nothing, so only a call ends the keepalive.
+    if (!watchdog::uses_lease(*device)) {
+        runtime::note_contact(device_id);
+    }
     crumbs::Session* session = runtime::session();
     if (session == nullptr) {
         return {false,
@@ -349,7 +354,10 @@ sdk::AdapterCallResult BreadProviderRuntime::call(const std::string& device_id, 
     if (device == nullptr) {
         return sdk::call_not_found("unknown device_id");
     }
-    runtime::note_contact(device_id);
+    const bool leased = watchdog::uses_lease(*device);
+    if (!leased) {
+        runtime::note_contact(device_id);
+    }
     // The SDK already resolved §6.2 (function_id is final); verify it exists.
     if (!inventory::function_exists(*device, function_id, "")) {
         return sdk::call_not_found("unknown function_id");
@@ -359,13 +367,28 @@ sdk::AdapterCallResult BreadProviderRuntime::call(const std::string& device_id, 
     // colliding with this method). build_frame validates args BEFORE the null-
     // session guard, so a null session yields INVALID_ARGUMENT/OUT_OF_RANGE on
     // bad args and CODE_UNAVAILABLE only on valid-but-no-hardware.
-    AdapterCallResult br =
-        anolis_provider_bread::call(adapter_for(device->type), runtime::session(), *device, function_id, args);
+    const bool clears_trip = is_clear_watchdog_trip(*device, function_id);
+    const std::function<AdapterCallResult()> send = [&] {
+        return anolis_provider_bread::call(adapter_for(device->type), runtime::session(), *device, function_id, args);
+    };
+    AdapterCallResult br = clears_trip && runtime::session() != nullptr
+                               ? watchdog::clear_trip(*runtime::session(), *device, send)
+                               : send();
     if (!br.ok) {
         return {br.ok, br.error_code, std::move(br.error_message)};
     }
+    // Under a lease only an applied command the firmware counts feeds the
+    // watchdog (watchdog::feeds_lease), so only such a call ends the
+    // keepalive: not a trip clear, nor SET_PID, SET_PERIODS or SET_TC_SELECT.
+    if (leased) {
+        crumbs::RawFrame sent;
+        if (adapter_for(device->type).build_frame(function_id, args, sent).ok &&
+            watchdog::feeds_lease(device->type, sent.opcode)) {
+            runtime::note_contact(device_id);
+        }
+    }
     const bool recovered = handle_recovery(runtime::session(), *device, state.config);
-    if (is_clear_watchdog_trip(*device, function_id)) {
+    if (clears_trip) {
         return confirm_trip_cleared(*device);
     }
     if (crumbs::Session* session = runtime::session()) {

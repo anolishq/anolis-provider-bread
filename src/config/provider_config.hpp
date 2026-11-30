@@ -50,6 +50,10 @@ struct DeviceSpec {
     // Firmware command-watchdog timeout (BREAD_OP_SET_WATCHDOG); 0 = never arm.
     // Armed only when the probed capability flags advertise support.
     int command_watchdog_ms = 0;
+    // Arm the watchdog as a commands-only lease (contracts 0.11, #217): only
+    // actuating commands and SET_WATCHDOG refresh it, so the runtime's calls
+    // must come faster than command_watchdog_ms. Off by default.
+    bool command_watchdog_lease = false;
     // DCMT only: false when no encoders are fitted. The firmware advertises
     // its closed loops either way, so the inventory leaves them out (#179).
     bool encoders = true;

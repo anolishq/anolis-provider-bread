@@ -231,6 +231,72 @@ TEST(BreadProviderRuntimeTest, FirstCallEndsTheWatchdogKeepalive) {
     anolis_provider_bread::runtime::reset();
 }
 
+// #217: under a commands-only lease a read feeds nothing and neither does a
+// trip clear, so neither ends the keepalive; a call that applies a command
+// does. Health says the lease is armed.
+TEST(BreadProviderRuntimeTest, UnderALeaseOnlyAnAppliedCallEndsTheKeepalive) {
+    auto config = make_mock_config();
+    config.devices[1].command_watchdog_ms = 40;  // dcmt0: fed every 10 ms
+    config.devices[1].command_watchdog_lease = true;
+    anolis_provider_bread::runtime::reset();
+    anolis_provider_bread::runtime::initialize(config);
+    anolis_provider_bread::BreadProviderRuntime rt;
+    anolis_provider_bread::crumbs::Session* session = anolis_provider_bread::runtime::session();
+    ASSERT_NE(session, nullptr);
+    EXPECT_EQ(rt.device_health("dcmt0").metrics.at("watchdog_lease"), "true");
+
+    ASSERT_TRUE(rt.read("dcmt0", {}).ok);
+    const auto clear = rt.resolve_function_id("dcmt0", "clear_watchdog_trip");
+    ASSERT_TRUE(clear.has_value());
+    ASSERT_TRUE(rt.call("dcmt0", *clear, {}).ok);
+    // set_pid_x1000 sends SET_PID, which the firmware does not count.
+    anolis_provider_bread::ValueMap gains;
+    for (const char* gain : {"kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000", "kd2_x1000"}) {
+        gains[gain] = anolis_provider_bread::make_uint64_val(1000);
+    }
+    ASSERT_TRUE(rt.call("dcmt0", 5u, gains).ok);  // set_pid_x1000
+    const uint64_t after_unfed_calls = session->stats_for(0x09).ok;
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    EXPECT_GE(session->stats_for(0x09).ok, after_unfed_calls + 2) << "a read, a clear or SET_PID ended the feeding";
+
+    anolis_provider_bread::ValueMap args;
+    args["motor1_pwm"] = anolis_provider_bread::make_int64_val(0);
+    args["motor2_pwm"] = anolis_provider_bread::make_int64_val(0);
+    ASSERT_TRUE(rt.call("dcmt0", 1u, args).ok);  // set_open_loop
+    const uint64_t after_call = session->stats_for(0x09).ok;
+    std::this_thread::sleep_for(std::chrono::milliseconds{60});
+    EXPECT_EQ(session->stats_for(0x09).ok, after_call) << "an applied call did not end the feeding";
+
+    anolis_provider_bread::runtime::reset();
+}
+
+// #217: a trip clear on a leased device re-sends the lease first, one bus
+// operation more than the same clear unleased. A 60 s timeout keeps the
+// keepalive's first feed 15 s away, so the clear is all the traffic.
+TEST(BreadProviderRuntimeTest, ALeasedTripClearSendsTheLeaseFirst) {
+    const auto clear_operations = [](bool lease) {
+        auto config = make_mock_config();
+        config.devices[1].command_watchdog_ms = 60000;
+        config.devices[1].command_watchdog_lease = lease;
+        anolis_provider_bread::runtime::reset();
+        anolis_provider_bread::runtime::initialize(config);
+        anolis_provider_bread::BreadProviderRuntime rt;
+        anolis_provider_bread::crumbs::Session* session = anolis_provider_bread::runtime::session();
+        const auto clear = rt.resolve_function_id("dcmt0", "clear_watchdog_trip");
+        if (session == nullptr || !clear.has_value()) {
+            return uint64_t{0};
+        }
+        const uint64_t before = session->stats_for(0x09).ok;
+        EXPECT_TRUE(rt.call("dcmt0", *clear, {}).ok);
+        const uint64_t operations = session->stats_for(0x09).ok - before;
+        anolis_provider_bread::runtime::reset();
+        return operations;
+    };
+    const uint64_t unleased = clear_operations(false);
+    ASSERT_GT(unleased, 0u);
+    EXPECT_EQ(clear_operations(true), unleased + 1);
+}
+
 TEST(BreadProviderRuntimeTest, SeededHealthOmitsModuleVersion) {
     // module_version reports what a device said at probe; mock inventory is
     // config-seeded, so no device said anything and the metric is absent even
@@ -271,6 +337,7 @@ TEST(BreadProviderRuntimeTest, HealthReportsTheReadingTakenAtStartupWithItsAge) 
 
     const auto dcmt = rt.device_health("dcmt0");
     EXPECT_EQ(dcmt.metrics.at("watchdog_armed"), "true");
+    EXPECT_EQ(dcmt.metrics.at("watchdog_lease"), "false");
     EXPECT_EQ(dcmt.metrics.at("watchdog_timeout_ms"), "5000");
     EXPECT_EQ(dcmt.metrics.at("watchdog_tripped"), "false");
     EXPECT_EQ(dcmt.metrics.at("watchdog_trip_count"), "0");
@@ -279,8 +346,8 @@ TEST(BreadProviderRuntimeTest, HealthReportsTheReadingTakenAtStartupWithItsAge) 
 
     // No watchdog configured: no reading, so the five keys are absent together.
     const auto rlht = rt.device_health("rlht0");
-    for (const char* key : {"watchdog_armed", "watchdog_timeout_ms", "watchdog_tripped", "watchdog_trip_count",
-                            "watchdog_status_age_ms"}) {
+    for (const char* key : {"watchdog_armed", "watchdog_lease", "watchdog_timeout_ms", "watchdog_tripped",
+                            "watchdog_trip_count", "watchdog_status_age_ms"}) {
         EXPECT_EQ(rlht.metrics.count(key), 0U) << key;
     }
 

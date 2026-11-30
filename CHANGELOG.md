@@ -13,17 +13,29 @@ commit messages only.
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
-  Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
-  refused as `WRONG_MODE` whenever the board is already in open loop, and the
-  board keeps the setpoints it had, which heat at the next switch to closed
-  loop. When both stored setpoints read back 0 or less, that refusal now
-  counts as done, logged at INFO, and the device reports `safe_outputs: set`.
-  Otherwise the step fails as before, and its message names the setpoints
-  kept. Any other refusal, a step that never arrives, and `WRONG_MODE` from
-  firmware without the capability still fail it (#217).
+- `devices[].command_watchdog_lease` (default false) arms the command
+  watchdog as a commands-only lease, on firmware that advertises
+  `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
+  #217). Polls then no longer feed it: only the type's actuating commands
+  and SET_WATCHDOG do, so a control path that stops while polling goes on
+  lets the watchdog trip. The runtime must send an actuating call more often
+  than `command_watchdog_ms`, or the board trips and takes its safe state;
+  an idle machine, in MANUAL with no calls, trips too. Until the runtime's
+  first applied call that feeds the lease after arming, the keepalive (#192)
+  re-sends the lease's SET_WATCHDOG instead of polling. Only the commands the
+  firmware counts feed it: DCMT `set_open_loop`, `set_brake`, `set_mode` and
+  `set_setpoint`; RLHT `set_mode`, `set_setpoints` and `set_open_duty_pct`.
+  A read does not end the keepalive, nor does a PID, period or thermocouple
+  setting, nor `clear_watchdog_trip`. Before `clear_watchdog_trip` the
+  provider re-sends the lease, since CLEAR_WATCHDOG_TRIP stamps no liveness under one and an
+  idle board would trip straight back. Health reports `watchdog_lease`. On
+  firmware without the capability the watchdog is armed as before, fed by
+  any traffic, with a warning. Firmware built with `*_WATCHDOG_BOOT_MS`
+  boots armed with no lease, so a reboot the provider does not see as an I/O
+  failure leaves the board without one until the next re-arm. The mock DCMT
+  now advertises `DCMT_CAP_WATCHDOG_LEASE`, as Slice_DCMT `main` does.
 
 ### Changed
 
@@ -58,6 +70,16 @@ commit messages only.
   SDK's metrics contract had described that last case as `io_failed` (#240).
 
 ### Fixed
+
+- On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
+  Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
+  refused as `WRONG_MODE` whenever the board is already in open loop, and the
+  board keeps the setpoints it had, which heat at the next switch to closed
+  loop. When both stored setpoints read back 0 or less, that refusal now
+  counts as done, logged at INFO, and the device reports `safe_outputs: set`.
+  Otherwise the step fails as before, and its message names the setpoints
+  kept. Any other refusal, a step that never arrives, and `WRONG_MODE` from
+  firmware without the capability still fail it (#217).
 
 - `hardware.retry_count` is applied once per operation. It went to both the
   SDK's Linux I2C bus and the CRUMBS session, so an `EAGAIN` or `EINTR`

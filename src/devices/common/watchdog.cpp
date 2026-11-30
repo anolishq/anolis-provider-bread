@@ -23,11 +23,38 @@ uint32_t capability_flag_for(DeviceType type) {
     return 0;
 }
 
+uint32_t lease_flag_for(DeviceType type) {
+    switch (type) {
+        case DeviceType::Rlht:
+            return RLHT_CAP_WATCHDOG_LEASE;
+        case DeviceType::Dcmt:
+            return DCMT_CAP_WATCHDOG_LEASE;
+    }
+    return 0;
+}
+
 }  // namespace
 
 bool capability_supported(const inventory::InventoryDevice &device) {
     const uint32_t flag = capability_flag_for(device.type);
     return flag != 0 && (device.capability_profile.flags & flag) != 0;
+}
+
+bool uses_lease(const inventory::InventoryDevice &device) {
+    const uint32_t flag = lease_flag_for(device.type);
+    return device.command_watchdog_lease && flag != 0 && (device.capability_profile.flags & flag) != 0;
+}
+
+crumbs::SessionStatus send_set_watchdog(crumbs::Session &session, const inventory::InventoryDevice &device) {
+    const auto timeout_ms = static_cast<uint16_t>(device.command_watchdog_ms);
+    crumbs::RawFrame frame;
+    frame.type_id = inventory::bread_type_id(device.type);
+    frame.opcode = BREAD_OP_SET_WATCHDOG;
+    frame.payload = {static_cast<uint8_t>(timeout_ms & 0xFFu), static_cast<uint8_t>((timeout_ms >> 8) & 0xFFu)};
+    if (uses_lease(device)) {
+        frame.payload.push_back(BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
+    }
+    return session.send(static_cast<uint8_t>(device.address), frame);
 }
 
 void arm_if_configured(crumbs::Session &session, const inventory::InventoryDevice &device, const char *context) {
@@ -43,17 +70,40 @@ void arm_if_configured(crumbs::Session &session, const inventory::InventoryDevic
         return;
     }
 
-    const uint16_t timeout_ms = static_cast<uint16_t>(device.command_watchdog_ms);
-    crumbs::RawFrame frame;
-    frame.type_id = inventory::bread_type_id(device.type);
-    frame.opcode = BREAD_OP_SET_WATCHDOG;
-    frame.payload = {static_cast<uint8_t>(timeout_ms & 0xFFu), static_cast<uint8_t>((timeout_ms >> 8) & 0xFFu)};
-
-    const crumbs::SessionStatus status = session.send(static_cast<uint8_t>(device.address), frame);
+    if (device.command_watchdog_lease && !uses_lease(device)) {
+        logging::warning("watchdog: " + device_tag + " has command_watchdog_lease configured but firmware does not " +
+                         "advertise WATCHDOG_LEASE; arming it fed by any traffic (" + context + ")");
+    }
+    const crumbs::SessionStatus status = send_set_watchdog(session, device);
     if (status) {
-        logging::info("watchdog: armed " + device_tag + " at " + std::to_string(timeout_ms) + " ms (" + context + ")");
+        logging::info("watchdog: armed " + device_tag + " at " + std::to_string(device.command_watchdog_ms) + " ms" +
+                      (uses_lease(device) ? " as a commands-only lease" : "") + " (" + context + ")");
     } else {
         logging::warning("watchdog: failed to arm " + device_tag + " (" + context + "): " + status.message);
+    }
+}
+
+bool feeds_lease(DeviceType type, uint8_t opcode) {
+    if (opcode == BREAD_OP_SET_WATCHDOG) {
+        return true;
+    }
+    switch (type) {
+        case DeviceType::Dcmt:
+            return opcode == DCMT_OP_SET_OPEN_LOOP || opcode == DCMT_OP_SET_BRAKE || opcode == DCMT_OP_SET_MODE ||
+                   opcode == DCMT_OP_SET_SETPOINT;
+        case DeviceType::Rlht:
+            return opcode == RLHT_OP_SET_MODE || opcode == RLHT_OP_SET_SETPOINTS || opcode == RLHT_OP_SET_OPEN_DUTY;
+    }
+    return false;
+}
+
+void refresh_lease_before_clear(crumbs::Session &session, const inventory::InventoryDevice &device) {
+    if (device.command_watchdog_ms <= 0 || !capability_supported(device) || !uses_lease(device)) {
+        return;
+    }
+    if (const crumbs::SessionStatus status = send_set_watchdog(session, device); !status) {
+        logging::warning("watchdog: " + device.descriptor.device_id() + " (" + format_i2c_address(device.address) +
+                         "): refreshing the lease before the trip clear failed: " + status.message);
     }
 }
 

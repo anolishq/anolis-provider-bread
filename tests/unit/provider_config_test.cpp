@@ -184,11 +184,19 @@ devices:
     type: dcmt
     address: 0x14
     command_watchdog_ms: 5000
+  - id: dcmt1
+    type: dcmt
+    address: 0x15
+    command_watchdog_ms: 5000
+    command_watchdog_lease: true
 )");
 
     const ProviderConfig parsed = load_config(config.path().string());
-    ASSERT_EQ(parsed.devices.size(), 1U);
+    ASSERT_EQ(parsed.devices.size(), 2U);
     EXPECT_EQ(parsed.devices[0].command_watchdog_ms, 5000);
+    // command_watchdog_lease is off unless set (#217).
+    EXPECT_FALSE(parsed.devices[0].command_watchdog_lease);
+    EXPECT_TRUE(parsed.devices[1].command_watchdog_lease);
 }
 
 TEST(ProviderConfigTest, ParsesDeviceEncodersAndDefaultsToFitted) {

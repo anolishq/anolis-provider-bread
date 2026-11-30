@@ -110,6 +110,14 @@ cfg::Schema build_schema() {
                      .min_int(0)
                      .max_int(65535)
                      .default_int(0));
+    device.field(cfg::boolean_field("command_watchdog_lease")
+                     .title("Command watchdog lease")
+                     .description("Arm the command watchdog as a commands-only lease, on firmware that advertises "
+                                  "WATCHDOG_LEASE: only actuating commands refresh it, not polls, so the runtime "
+                                  "must send one more often than command_watchdog_ms, or the board trips and takes "
+                                  "its safe state. That includes an idle machine, in MANUAL with no calls. Without "
+                                  "the capability it is armed as before, with a warning.")
+                     .default_bool(false));
     device.field(cfg::boolean_field("encoders")
                      .title("Encoders fitted")
                      .description("DCMT only. false when the motors have no encoders: the closed-loop modes, "

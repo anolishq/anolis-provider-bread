@@ -49,3 +49,8 @@ devices:
     # re-arms it, so a local WDOG=0 on the serial console lasts only until
     # the next poll; set 0 here to keep the device disarmed.
     command_watchdog_ms: 5000
+    # true arms it as a commands-only lease on firmware that advertises
+    # WATCHDOG_LEASE: polls no longer feed it, only actuating commands do, so
+    # the runtime must send one more often than command_watchdog_ms, or the
+    # board trips; an idle machine, in MANUAL with no calls, trips too.
+    # command_watchdog_lease: false

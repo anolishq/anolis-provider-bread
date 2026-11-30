@@ -488,7 +488,7 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
             profile.level = DCMT_CAP_LEVEL_3;
             profile.flags = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
-                            DCMT_CAP_CLEAR_WATCHDOG_TRIP;
+                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE;
             break;
     }
 
@@ -591,6 +591,7 @@ InventoryBuildResult build_inventory_from_probes(const ProviderConfig &config, c
             InventoryDevice &added = result.supported_devices.back();
             const DeviceSpec &spec = config.devices[*match_index];
             added.command_watchdog_ms = spec.command_watchdog_ms;
+            added.command_watchdog_lease = spec.command_watchdog_lease;
             // No encoders: drop the closed loops and their tuning (#179). The
             // capability profile and its caps_flags tag keep what the firmware
             // advertised; only the offered functions change.
