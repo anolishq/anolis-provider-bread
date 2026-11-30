@@ -403,6 +403,18 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);
     add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
+    // Each motor's encoder count, in every mode (#217), on firmware whose
+    // header for that motor is built as an encoder (contracts 0.14).
+    for (const auto &[bit, id, motor] : {std::tuple{DCMT_CAP_ENCODER_M1, "motor1_position", 1},
+                                         std::tuple{DCMT_CAP_ENCODER_M2, "motor2_position", 2}}) {
+        if ((flags & bit) != 0u) {
+            add_signal(caps, id,
+                       std::format("Motor {} encoder count, in every mode. It wraps modulo 2^32: take the "
+                                   "difference between reads as int32.",
+                                   motor),
+                       VT_INT64);
+        }
+    }
     // Analog inputs (contracts 0.12, #217): raw counts, converted by whoever
     // reads them. A pin not built as analog reads with QUALITY_UNKNOWN.
     if ((flags & DCMT_CAP_INPUTS) != 0u) {
@@ -665,12 +677,13 @@ InventoryBuildResult build_inventory_from_probes(const ProviderConfig &config, c
             const DeviceSpec &spec = config.devices[*match_index];
             added.command_watchdog_ms = spec.command_watchdog_ms;
             added.command_watchdog_lease = spec.command_watchdog_lease;
-            // No encoders: drop the closed loops and their tuning (#179). The
+            // No encoders: drop the closed loops, their tuning and the encoder
+            // counts (#179). The
             // capability profile and its caps_flags tag keep what the firmware
             // advertised; only the offered functions change.
             if (type == DeviceType::Dcmt && !spec.encoders) {
-                constexpr uint32_t kEncoderCaps =
-                    DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING;
+                constexpr uint32_t kEncoderCaps = DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED |
+                                                  DCMT_CAP_PID_TUNING | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
                 added.encoders = false;
                 added.capabilities = build_capabilities(type, added.capability_profile.flags & ~kEncoderCaps);
             }

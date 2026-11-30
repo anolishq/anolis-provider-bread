@@ -15,6 +15,16 @@ commit messages only.
 
 ### Added
 
+- DCMT `motor1_position` and `motor2_position`: each motor's encoder count,
+  read from GET_STATE in every mode, open loop included (#217). In open loop
+  `motorN_value` is the PWM, so an open-loop motor's encoder was not visible;
+  now a host can see a jam, the count not moving under PWM. Each is offered
+  where the firmware advertises that motor's `DCMT_CAP_ENCODER_M1` or
+  `DCMT_CAP_ENCODER_M2` (contracts 0.14), independent of the closed-loop
+  caps, so an open-loop build with one encoder offers that motor's count
+  only. The count is the full i32 and wraps modulo 2^32: take the difference
+  between reads as int32. `devices[].encoders: false` strips both. No new
+  query, and not in the default read set.
 - RLHT `set_pid_x1000` (function 9), on firmware advertising
   `RLHT_CAP_PID_X1000` (contracts 0.11, #217): the 12-byte SET_PID, six u16
   gains x1000 (0 to 65.535), beside `set_pid_x10`, which still sends the

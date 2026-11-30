@@ -11,6 +11,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <tuple>
 
 #include "devices/common/faults.hpp"
 #include "devices/common/set_confirm.hpp"
@@ -45,6 +46,8 @@ constexpr const char *kSigMotor1Brake = "motor1_brake";
 constexpr const char *kSigMotor2Brake = "motor2_brake";
 constexpr const char *kSigEstop = "estop";
 constexpr const char *kSigEstopCount = "estop_count";
+constexpr const char *kSigMotor1Pos = "motor1_position";
+constexpr const char *kSigMotor2Pos = "motor2_position";
 // GET_INPUTS (DCMT_CAP_INPUTS, contracts 0.12): raw averaged ADC counts of
 // the encoder-header pins built as analog inputs, and the ADC resolution.
 constexpr const char *kSigInputBits = "input_adc_bits";
@@ -68,6 +71,8 @@ struct DcmtState {
     int64_t value1 = 0;
     int64_t value2 = 0;
     uint8_t estop_count = 0;
+    int64_t position1 = 0;
+    int64_t position2 = 0;
 };
 
 bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
@@ -84,6 +89,8 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
     out.pwm1 = raw.m1_pwm;
     out.pwm2 = raw.m2_pwm;
     out.estop_count = raw.estop_count;
+    out.position1 = raw.pos1;
+    out.position2 = raw.pos2;
 
     switch (raw.mode) {
         case DCMT_MODE_OPEN_LOOP:
@@ -263,6 +270,15 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
         vals.push_back(make_signal_value(kSigEstop, make_bool_val((s.flags & DCMT_FLAG_ESTOP) != 0u)));
     if (should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
+    // Each encoder count, in every mode, where the firmware builds that motor's
+    // header as an encoder and the device is configured with encoders: in open
+    // loop motorN_value is the PWM, so this is how a host sees a jam.
+    for (const auto &[bit, id, position] : {std::tuple{DCMT_CAP_ENCODER_M1, kSigMotor1Pos, s.position1},
+                                            std::tuple{DCMT_CAP_ENCODER_M2, kSigMotor2Pos, s.position2}}) {
+        if (device.encoders && (device.capability_profile.flags & bit) != 0u && should_include(signal_ids, id)) {
+            vals.push_back(make_signal_value(id, make_int64_val(position)));
+        }
+    }
 
     // Analog inputs: one GET_INPUTS, sent only when one of its signals is
     // asked for and the firmware advertises it. Counts are reported raw;

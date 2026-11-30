@@ -633,6 +633,41 @@ TEST_F(DcmtAdapterTest, BuildFrame_ClearFaults_SendsAnEmptyClear) {
     EXPECT_TRUE(frame.payload.empty());
 }
 
+// #217: each encoder count in every mode, open loop included, so a jam
+// (position not moving under PWM) can be seen. Motor N's only where the
+// firmware advertises DCMT_CAP_ENCODER_MN and the device has encoders; the
+// count is the full i32, wrapping.
+TEST_F(DcmtAdapterTest, ReadSignals_EncoderPositions_PerMotorEncoderBit) {
+    script_state_reply(make_state_payload(DCMT_MODE_OPEN_LOOP, 120, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 100000,
+                                          INT32_MIN + 5, BREAD_INVALID_I16, BREAD_INVALID_I16, 0x00, 0x00));
+    const std::vector<std::string> ids = {"motor1_position", "motor2_position"};
+    const auto ids_of = [](const AdapterReadResult &r) {
+        std::vector<std::string> out;
+        for (const auto &v : r.values) out.push_back(v.signal_id());
+        return out;
+    };
+    EXPECT_TRUE(read_signals(session, device, ids).values.empty()) << "no encoder bit";
+
+    // dcmt0's port-2-only build: motor 2 only.
+    device.capability_profile.flags = DCMT_CAP_ENCODER_M2;
+    const auto m2 = read_signals(session, device, ids);
+    ASSERT_TRUE(m2.ok) << m2.error_message;
+    ASSERT_EQ(ids_of(m2), std::vector<std::string>{"motor2_position"});
+    EXPECT_EQ(m2.values.at(0).value().int64_value(), int64_t{INT32_MIN} + 5);
+
+    device.capability_profile.flags = DCMT_CAP_ENCODER_M1;
+    const auto m1 = read_signals(session, device, ids);
+    ASSERT_EQ(ids_of(m1), std::vector<std::string>{"motor1_position"});
+    EXPECT_EQ(m1.values.at(0).value().int64_value(), 100000);
+
+    device.capability_profile.flags = DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
+    EXPECT_EQ(ids_of(read_signals(session, device, ids)), ids);
+    EXPECT_EQ(read_signals(session, device, {}).values.size(), 4u) << "not in the default set";
+
+    device.encoders = false;
+    EXPECT_TRUE(read_signals(session, device, ids).values.empty()) << "encoders: false";
+}
+
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
     // Only 4 bytes, too short for the fixed 19-byte payload.
     transport.read_replies[DCMT_OP_GET_STATE] =

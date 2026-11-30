@@ -523,8 +523,8 @@ TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
 // A DCMT configured with encoders: false offers no closed-loop control (#179):
 // the firmware advertises the loops whether or not encoders are fitted.
 TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
-    const uint32_t full =
-        DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING;
+    const uint32_t full = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED |
+                          DCMT_CAP_PID_TUNING | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
     ProviderConfig config = make_base_config();
     config.discovery_mode = DiscoveryMode::Manual;
     config.manual_addresses = {0x14, 0x15};
@@ -556,6 +556,10 @@ TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
             EXPECT_EQ(find_function(device, name) == nullptr, open) << device.descriptor.device_id() << " " << name;
         }
         EXPECT_NE(find_function(device, "set_open_loop"), nullptr);
+        // #217: the encoder positions only where there are encoders.
+        for (const char *signal : {"motor1_position", "motor2_position"}) {
+            EXPECT_EQ(signal_exists(device, signal), !open) << device.descriptor.device_id() << " " << signal;
+        }
         const auto *set_mode = find_function(device, "set_mode");
         ASSERT_NE(set_mode, nullptr);
         ASSERT_EQ(set_mode->args_size(), 1);
@@ -570,6 +574,37 @@ TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
     }
     EXPECT_EQ(result.supported_devices[0].descriptor.tags().at("caps_flags"),
               result.supported_devices[1].descriptor.tags().at("caps_flags"));
+}
+
+// #217: motorN_position follows DCMT_CAP_ENCODER_MN alone, independent of
+// the closed-loop caps, so an open-loop build with one encoder (dcmt0's)
+// offers that motor's count only.
+TEST(BreadInventoryTest, DcmtPositionSignalsFollowEachEncoderBit) {
+    const struct {
+        uint32_t bits;
+        bool m1, m2;
+    } cases[] = {{0, false, false},
+                 {DCMT_CAP_ENCODER_M1, true, false},
+                 {DCMT_CAP_ENCODER_M2, false, true},
+                 {DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2, true, true}};
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.bits);
+        const InventoryDevice device = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.bits);
+        EXPECT_EQ(signal_exists(device, "motor1_position"), c.m1);
+        EXPECT_EQ(signal_exists(device, "motor2_position"), c.m2);
+    }
+    // A signed count: it wraps through negative values.
+    const InventoryDevice both =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2);
+    for (const auto &signal : both.capabilities.signals()) {
+        if (signal.signal_id().ends_with("_position")) {
+            EXPECT_EQ(signal.value_type(), anolis::deviceprovider::v1::VALUE_TYPE_INT64) << signal.signal_id();
+        }
+    }
+    // The closed-loop caps alone bring no position.
+    const InventoryDevice loops =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION);
+    EXPECT_FALSE(signal_exists(loops, "motor1_position"));
 }
 
 TEST(BreadInventoryTest, EstopCountSignalFollowsTheContract) {
