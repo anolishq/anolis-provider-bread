@@ -338,6 +338,22 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         auto *t2_arg = add_arg(*set_setpoint, "motor2_target", VT_INT64, "Motor 2 target value.", true);
         t2_arg->set_min_int64(INT16_MIN);
         t2_arg->set_max_int64(INT16_MAX);
+        // The 5-byte SET_SETPOINT (contracts 0.11, #217): write one loop's
+        // setpoints. Without it, firmware with the capability writes the
+        // position setpoints only, so closed_speed needs loop "speed".
+        if ((flags & DCMT_CAP_SETPOINT_LOOP) != 0u) {
+            const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
+            auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
+                                 speed ? "Which loop's setpoints to write: position (encoder counts) or speed (RPM). "
+                                         "Leave it out to write the position setpoints."
+                                       : "Which loop's setpoints to write: position (encoder counts). Leave it out "
+                                         "to write the position setpoints.",
+                                 false);
+            loop->add_allowed_values("position");
+            if (speed) {
+                loop->add_allowed_values("speed");
+            }
+        }
     }
 
     if ((flags & DCMT_CAP_PID_TUNING) != 0u) {

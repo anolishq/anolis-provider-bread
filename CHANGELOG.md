@@ -27,6 +27,14 @@ commit messages only.
   with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
   DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
   do.
+- `set_setpoint` takes an optional `loop` (`position`, and `speed` where
+  `DCMT_CAP_CLOSED_LOOP_SPEED` is advertised) on DCMT firmware advertising
+  `DCMT_CAP_SETPOINT_LOOP` (contracts 0.11, #217), and sends the 5-byte
+  SET_SETPOINT, which writes only that loop's setpoints. That firmware reads
+  the 4-byte form as position setpoints only, so in `closed_speed` pass
+  `loop: speed`; without `loop` the call sends the 4-byte form as before. The
+  brake check before a nonzero setpoint reads the targets after the loop
+  byte, so a zero speed setpoint still goes out to a braked board.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
