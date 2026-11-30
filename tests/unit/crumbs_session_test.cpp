@@ -408,6 +408,47 @@ TEST(CrumbsSessionRecovery, ASideQueryFailureArmsNoRecovery) {
     EXPECT_EQ(session.stats_for(0x14u).ok, ok_before + 1) << "a side success counts in the stats";
 }
 
+// A reply that arrives but fails its CRC came from a device that is there
+// (feastorg/Slice_DCMT#119: 3-9 % of GET_STATE CRCs while the motor loop
+// runs). It is retried, and even when every attempt fails it is counted and
+// the read fails, but it is not an outage: no mark, no recovery. A read that
+// gets no reply is.
+TEST(CrumbsSessionRecovery, ACrcFailureIsNotAnOutage) {
+    FakeTransport transport;
+    Session session(transport, SessionOptions{"/dev/i2c-1", 10000u, 100u, 2});
+    ASSERT_TRUE(session.open());
+    RawFrame frame{0x01, 0x02, {0xAA}};
+    RawFrame reply;
+    const auto crc = SessionStatus::failure(SessionErrorCode::DecodeFailed, "CRC mismatch");
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        transport.read_actions.push_back({crc, {}});
+    }
+    const SessionStatus corrupted = session.query_read(0x14u, 0x80u, reply);
+    EXPECT_FALSE(corrupted);
+    EXPECT_EQ(corrupted.code, SessionErrorCode::DecodeFailed);
+    EXPECT_EQ(corrupted.attempts, 3);
+    EXPECT_EQ(session.stats_for(0x14u).failed, 1U);
+    EXPECT_FALSE(session.last_op_failed(0x14u)) << "a corrupted reply marked an outage";
+    ASSERT_TRUE(session.send(0x14u, frame));
+    EXPECT_FALSE(session.recovery_pending(0x14u));
+
+    // A CRC failure that then succeeds on a retry is a plain success.
+    transport.read_actions.push_back({crc, {}});
+    transport.read_actions.push_back({SessionStatus::success(), RawFrame{0x02, 0x80, {0x00}}});
+    ASSERT_TRUE(session.query_read(0x14u, 0x80u, reply));
+    EXPECT_FALSE(session.recovery_pending(0x14u));
+
+    // No reply at all is an outage, as before.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        transport.read_actions.push_back({SessionStatus::failure(SessionErrorCode::ReadFailed, "NACK"), {}});
+    }
+    EXPECT_FALSE(session.query_read(0x14u, 0x80u, reply));
+    EXPECT_TRUE(session.last_op_failed(0x14u));
+    ASSERT_TRUE(session.send(0x14u, frame));
+    EXPECT_TRUE(session.take_recovery(0x14u));
+}
+
 TEST(CrumbsSessionRecovery, SuccessAfterFailureSetsRecoveryOnce) {
     FakeTransport transport;
     Session session(transport, SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
