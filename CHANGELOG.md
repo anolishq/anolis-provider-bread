@@ -13,6 +13,31 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-30
+
+0.14.0 is a minor release because it breaks compatibility: it builds against
+bread-crumbs-contracts 0.14.0 and speaks DCMT module major 4, so it refuses
+DCMT firmware built against earlier contracts. While the provider is 0.x,
+that takes the minor bump.
+
+Upgrade notes for operators:
+
+- **Flash the DCMT firmware and deploy this provider together.** Use
+  Slice_DCMT built against contracts 0.14 (module major 4). Until a board is
+  reflashed, this provider refuses it as `IncompatibleModuleMajor` and
+  reports it missing. An older provider likewise refuses a reflashed board.
+  RLHT is unchanged at module major 1; either provider accepts it.
+- **`set_setpoint` now needs `loop`** (`position` or `speed`); a call without
+  it is `INVALID_ARGUMENT`.
+- **Encoder counts:** `motorN_position` appears only where the firmware
+  advertises that motor's encoder and the device is not configured with
+  `encoders: false`.
+- **Analog inputs:** on a board with one analog port, list the other port's
+  `input_*` signals in the machine's `health.excluded_signals`, or health
+  reads `STALE`.
+- **The command watchdog lease is opt-in** (`devices[].command_watchdog_lease`).
+  Under it, polls no longer feed the watchdog, and an idle machine trips.
+
 ### Added
 
 - DCMT `motor1_position` and `motor2_position`: each motor's encoder count,
