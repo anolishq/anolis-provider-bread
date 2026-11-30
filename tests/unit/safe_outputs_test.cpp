@@ -88,6 +88,31 @@ TEST_F(SafeOutputsTest, ARefusedStepIsReportedAndTheRestAreStillSent) {
     EXPECT_EQ(bus->writes_of(kRlhtAddr, RLHT_OP_SET_OPEN_DUTY), 1);
 }
 
+// #217: firmware with RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open
+// loop as WRONG_MODE. There the PID drives nothing, so the step counts as done
+// and the safe outputs are set. Without the capability the same refusal still
+// fails the step, and any other refusal still does with it.
+TEST_F(SafeOutputsTest, AWrongModeRefusalOfZeroSetpointsIsDoneOnlyWithSetpointLimits) {
+    rlht.capability_profile.flags |= RLHT_CAP_SETPOINT_LIMITS;
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    const safe_outputs::Result limited = safe_outputs::drive(*session, rlht);
+    EXPECT_TRUE(limited.ok) << limited.failures;
+    EXPECT_EQ(safe_outputs::to_metric(limited), "set");
+    EXPECT_EQ(bus->writes_of(kRlhtAddr, RLHT_OP_SET_OPEN_DUTY), 1);
+
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_ESTOP);  // set_setpoints
+    const safe_outputs::Result estop = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(estop.ok);
+    EXPECT_NE(estop.failures.find("ESTOP"), std::string::npos) << estop.failures;
+
+    rlht.capability_profile.flags &= ~RLHT_CAP_SETPOINT_LIMITS;
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    const safe_outputs::Result unlimited = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(unlimited.ok);
+    EXPECT_NE(unlimited.failures.find("set_setpoints: "), std::string::npos) << unlimited.failures;
+    EXPECT_NE(unlimited.failures.find("WRONG_MODE"), std::string::npos) << unlimited.failures;
+}
+
 TEST_F(SafeOutputsTest, AStepThatNeverArrivesIsReported) {
     // A frame lost every send, kConfirmedSends of them, is never applied.
     const safe_outputs::Result primed = safe_outputs::drive(*session, dcmt);  // gives GET_ACK a record

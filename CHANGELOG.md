@@ -13,6 +13,16 @@ commit messages only.
 
 ## [Unreleased]
 
+### Fixed
+
+- On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
+  Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
+  refused as `WRONG_MODE` whenever the board is already in open loop. There
+  the PID drives nothing, so that refusal now counts as done, and the
+  device reports `safe_outputs: set` instead of `not set`. Any other
+  refusal, or `WRONG_MODE` from firmware without the capability, still
+  fails the step (#217).
+
 ### Changed
 
 - **Breaking:** builds against bread-crumbs-contracts 0.13.0 and CRUMBS
