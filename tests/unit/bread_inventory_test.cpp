@@ -504,6 +504,10 @@ TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
             EXPECT_EQ(find_function(device, name) == nullptr, open) << device.descriptor.device_id() << " " << name;
         }
         EXPECT_NE(find_function(device, "set_open_loop"), nullptr);
+        // #217: the encoder positions only where there are encoders.
+        for (const char *signal : {"motor1_position", "motor2_position"}) {
+            EXPECT_EQ(signal_exists(device, signal), !open) << device.descriptor.device_id() << " " << signal;
+        }
         const auto *set_mode = find_function(device, "set_mode");
         ASSERT_NE(set_mode, nullptr);
         ASSERT_EQ(set_mode->args_size(), 1);

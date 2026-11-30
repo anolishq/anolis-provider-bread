@@ -15,6 +15,13 @@ commit messages only.
 
 ### Added
 
+- DCMT `motor1_position` and `motor2_position`: each motor's encoder position
+  in raw counts, read from GET_STATE in every mode, open loop included (#217).
+  `motorN_value` reports PWM in open loop, so an open-loop motor's encoder
+  was not visible; now a host can see a jam, the position not moving under
+  PWM. Offered with `DCMT_CAP_CLOSED_LOOP_POSITION`, which firmware built
+  without encoders leaves out and `devices[].encoders: false` strips. No new
+  query: GET_STATE always carries the positions.
 - Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
   or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
   the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS

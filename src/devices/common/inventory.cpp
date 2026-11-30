@@ -383,6 +383,13 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);
     add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
+    // Encoder positions, raw counts in every mode (#217): an open-loop motor
+    // can be watched for a jam. Only with the position loop, which firmware
+    // built without encoders leaves out and `encoders: false` strips.
+    if ((flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u) {
+        add_signal(caps, "motor1_position", "Motor 1 encoder position, raw counts, in every mode.", VT_INT64);
+        add_signal(caps, "motor2_position", "Motor 2 encoder position, raw counts, in every mode.", VT_INT64);
+    }
     if ((flags & DCMT_CAP_FAULTS) != 0u) {
         add_signal(caps, "faults", kFaultsSignalDescription, VT_UINT64);
     }

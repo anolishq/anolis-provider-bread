@@ -40,6 +40,10 @@ constexpr const char *kSigMotor1Brake = "motor1_brake";
 constexpr const char *kSigMotor2Brake = "motor2_brake";
 constexpr const char *kSigEstop = "estop";
 constexpr const char *kSigEstopCount = "estop_count";
+// Encoder counts in every mode, so an open-loop motor can be watched for a
+// jam: position not moving under PWM (#217).
+constexpr const char *kSigMotor1Pos = "motor1_position";
+constexpr const char *kSigMotor2Pos = "motor2_position";
 
 struct DcmtState {
     uint8_t mode = 0;
@@ -50,6 +54,9 @@ struct DcmtState {
     uint8_t brakes = 0;
     uint8_t estop = 0;
     uint8_t estop_count = 0;
+    // Encoder positions, populated in every mode (dcmt_ops.h).
+    int16_t position1 = 0;
+    int16_t position2 = 0;
 };
 
 bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
@@ -65,6 +72,8 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
     out.brakes = raw.brakes;
     out.estop = raw.estop;
     out.estop_count = raw.estop_count;
+    out.position1 = raw.pos1;
+    out.position2 = raw.pos2;
 
     switch (raw.mode) {
         case DCMT_MODE_OPEN_LOOP:
@@ -175,6 +184,12 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
         vals.push_back(make_signal_value(kSigEstop, make_bool_val(s.estop != 0u)));
     if (should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
+    if ((device.capability_profile.flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u && device.encoders) {
+        if (should_include(signal_ids, kSigMotor1Pos))
+            vals.push_back(make_signal_value(kSigMotor1Pos, make_int64_val(s.position1)));
+        if (should_include(signal_ids, kSigMotor2Pos))
+            vals.push_back(make_signal_value(kSigMotor2Pos, make_int64_val(s.position2)));
+    }
 
     // Latched faults: a second query, only when asked for (faults.hpp).
     faults::append_signal(session, device, should_include(signal_ids, faults::kSignalId), vals);

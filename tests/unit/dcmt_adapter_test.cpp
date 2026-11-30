@@ -357,6 +357,29 @@ TEST_F(DcmtAdapterTest, BuildFrame_ClearFaults_SendsAnEmptyClear) {
     EXPECT_TRUE(frame.payload.empty());
 }
 
+// #217: the encoder positions in every mode, open loop included, so a jam
+// (position not moving under PWM) can be seen; only on firmware with the
+// position loop and a device configured with encoders.
+TEST_F(DcmtAdapterTest, ReadSignals_EncoderPositions_ReadInOpenLoop) {
+    script_state_reply(make_state_payload(DCMT_MODE_OPEN_LOOP, 120, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 4321, -77,
+                                          BREAD_INVALID_I16, BREAD_INVALID_I16, 0x00, 0x00));
+    const std::vector<std::string> ids = {"motor1_position", "motor2_position"};
+    EXPECT_TRUE(read_signals(session, device, ids).values.empty()) << "no position loop";
+
+    device.capability_profile.flags = DCMT_CAP_CLOSED_LOOP_POSITION;
+    const auto result = read_signals(session, device, ids);
+    ASSERT_TRUE(result.ok) << result.error_message;
+    ASSERT_EQ(result.values.size(), 2u);
+    EXPECT_EQ(result.values.at(0).signal_id(), "motor1_position");
+    EXPECT_EQ(result.values.at(0).value().int64_value(), 4321);
+    EXPECT_EQ(result.values.at(1).value().int64_value(), -77);
+    EXPECT_TRUE(read_signals(session, device, {}).ok);  // not in the default set
+    EXPECT_EQ(read_signals(session, device, {}).values.size(), 4u);
+
+    device.encoders = false;
+    EXPECT_TRUE(read_signals(session, device, ids).values.empty()) << "encoders: false";
+}
+
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
     // Only 4 bytes, too short for the fixed 20-byte payload.
     transport.read_replies[DCMT_OP_GET_STATE] =
