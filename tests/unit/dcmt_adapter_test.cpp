@@ -309,6 +309,15 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
         ASSERT_TRUE(read_signals(session, device, targets).ok);
         EXPECT_EQ(setpoint_queries(), held + 2);
     }
+    {
+        std::vector<uint8_t> faulted = make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00);
+        faulted[1] = DCMT_FLAG_FAULT;
+        script_state_reply(faulted);
+        const int held = setpoint_queries();
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        EXPECT_EQ(setpoint_queries(), held + 2) << "a latched fault";
+    }
     // Back to clear flags: one query, then reuse.
     script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00));
     int n = setpoint_queries();

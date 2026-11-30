@@ -113,6 +113,8 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
 // only while the flags are clear (no brake, e-stop or fault), the mode
 // matches, no I/O on the address has failed since (a reboot resets the
 // setpoints) and it is under kSetpointsMaxAge old; a successful call drops it.
+// The age bound also covers setpoints written from the firmware's serial
+// console, which bread cannot see.
 constexpr auto kSetpointsMaxAge = std::chrono::seconds(10);
 
 struct CachedSetpoints {
