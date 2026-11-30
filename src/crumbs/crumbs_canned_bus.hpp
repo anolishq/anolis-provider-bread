@@ -78,6 +78,10 @@ public:
      * at @p address. */
     void fail_ack_reads(uint8_t address, int count, int skip = 0);
 
+    /** @brief Latch fault @p bits at @p address, as GET_FAULTS reports them,
+     * until a CLEAR_FAULTS with an empty payload arrives. */
+    void latch_faults(uint8_t address, uint8_t bits);
+
     /** @brief The next @p count GET_STATE reads at @p address fail; 0 ends it. */
     void fail_state_reads(uint8_t address, int count);
 
@@ -117,6 +121,7 @@ private:
         int ack_read_skip = 0;
         int ack_read_failures = 0;
         int state_read_failures = 0;
+        uint8_t faults = 0;
         std::map<uint8_t, int> writes_by_opcode;
         // Output state that GET_STATE reports, changed by applied SETs.
         uint8_t dcmt_mode = 0;  // DCMT_MODE_OPEN_LOOP

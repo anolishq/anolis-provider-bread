@@ -23,10 +23,31 @@ commit messages only.
   is asked for; anolis polls every signal by id, so under anolis that is one
   more query per poll on a board advertising the capability. A pin not
   built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
-  does every input signal when the query fails. anolis counts `UNKNOWN` as
+  does every input signal when the query fails; GET_INPUTS is a side query,
+  so its failure arms no recovery. anolis counts `UNKNOWN` as
   stale, so on a board with one analog port, list the other port's two input
   signals in the machine's `health.excluded_signals`, or its health reads
   `STALE`.
+- Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
+  or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
+  the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS
+  when the signal is asked for. anolis polls every signal by id, so under
+  anolis that is one more query per device per poll. A reply that fails,
+  carries no bits, or is not this device's GET_FAULTS reports it with
+  `QUALITY_UNKNOWN`. `clear_faults` (function 8 on both
+  families, `CATEGORY_CONFIG`, no arguments) sends CLEAR_FAULTS, an
+  operator's acknowledgement like `clear_watchdog_trip`. A command refused
+  with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
+  DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
+  do.
+- `set_setpoint` takes an optional `loop` (`position`, and `speed` where
+  `DCMT_CAP_CLOSED_LOOP_SPEED` is advertised) on DCMT firmware advertising
+  `DCMT_CAP_SETPOINT_LOOP` (contracts 0.11, #217), and sends the 5-byte
+  SET_SETPOINT, which writes only that loop's setpoints. That firmware reads
+  the 4-byte form as position setpoints only, so in `closed_speed` pass
+  `loop: speed`; without `loop` the call sends the 4-byte form as before. The
+  brake check before a nonzero setpoint reads the targets after the loop
+  byte, so a zero speed setpoint still goes out to a braked board.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
@@ -82,6 +103,19 @@ commit messages only.
   SDK's metrics contract had described that last case as `io_failed` (#240).
 
 ### Fixed
+
+- A failed operation inside the safe-output pass, or a failed side query,
+  no longer makes the next read or call run the safe-output pass again (#265).
+  Any success after a failure armed a recovery, and the recovery's pass ran
+  after the runtime's next command, undoing it while the call answered OK.
+  The pass now consumes a recovery it armed itself; one pending before it
+  stands. Side queries, sent after a successful read or call of the same
+  device, count in the stats but neither mark the address failed nor arm a
+  recovery: GET_FAULTS, the DCMT brake check's GET_STATE before a motor
+  command, and the watchdog status refresh. A failure on the pass's last
+  step still leaves the address failed, so the next success, usually the
+  runtime's next call, re-drives a board whose outputs did not get set, after
+  that call.
 
 - On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
   Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is

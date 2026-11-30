@@ -165,6 +165,14 @@ SessionStatus Session::read(uint8_t address, RawFrame &frame) {
 }
 
 SessionStatus Session::query_read(uint8_t address, uint8_t reply_opcode, RawFrame &out) {
+    return query_read_impl(address, reply_opcode, out, false);
+}
+
+SessionStatus Session::query_read_side(uint8_t address, uint8_t reply_opcode, RawFrame &out) {
+    return query_read_impl(address, reply_opcode, out, true);
+}
+
+SessionStatus Session::query_read_impl(uint8_t address, uint8_t reply_opcode, RawFrame &out, bool side) {
     std::lock_guard<std::mutex> lock(mutex_);
 
     SessionStatus address_status = validate_address(address);
@@ -193,7 +201,7 @@ SessionStatus Session::query_read(uint8_t address, uint8_t reply_opcode, RawFram
         transport_.delay_us(options_.query_delay_us);
         return transport_.read(address, out, timeout_us);
     });
-    record_outcome(address, status);
+    record_outcome(address, status, side);
     return status;
 }
 
@@ -208,7 +216,7 @@ void Session::record_rejection(uint8_t address) {
     ++stats_[address].rejected;
 }
 
-void Session::record_outcome(uint8_t address, const SessionStatus &status) {
+void Session::record_outcome(uint8_t address, const SessionStatus &status, bool side) {
     AddressStats &stats = stats_[address];
     if (status.attempts > 1) {
         stats.retried_attempts += static_cast<uint64_t>(status.attempts - 1);
@@ -217,6 +225,9 @@ void Session::record_outcome(uint8_t address, const SessionStatus &status) {
         ++stats.ok;
         stats.has_success = true;
         stats.last_success = std::chrono::system_clock::now();
+        if (side) {
+            return;  // a side query neither ends an outage nor starts one
+        }
         // A success directly after one or more failures marks the address as
         // recovered (e.g. back from an e-stop power cut). Consumers pick this
         // up via take_recovery() to re-apply per-device session state such as
@@ -227,8 +238,15 @@ void Session::record_outcome(uint8_t address, const SessionStatus &status) {
         }
     } else {
         ++stats.failed;
-        last_op_failed_.insert(address);
+        if (!side) {
+            last_op_failed_.insert(address);
+        }
     }
+}
+
+bool Session::recovery_pending(uint8_t address) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return recovery_pending_.count(address) != 0;
 }
 
 bool Session::take_recovery(uint8_t address) {

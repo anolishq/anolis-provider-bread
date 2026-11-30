@@ -297,6 +297,23 @@ TEST(BreadProviderRuntimeTest, ALeasedTripClearSendsTheLeaseFirst) {
     EXPECT_EQ(clear_operations(true), unleased + 1);
 }
 
+// #217: the mock DCMT advertises latched faults as an encoder build of
+// Slice_DCMT main does, so clear_faults is offered and goes through, and the
+// faults signal reads 0 with nothing latched.
+TEST(BreadProviderRuntimeTest, ClearFaultsIsOfferedAndTheFaultsSignalReads) {
+    auto rt = make_ready_runtime();
+    const auto clear = rt.resolve_function_id("dcmt0", "clear_faults");
+    ASSERT_TRUE(clear.has_value());
+    EXPECT_EQ(*clear, 8u);
+    EXPECT_TRUE(rt.call("dcmt0", *clear, {}).ok);
+    const auto read = rt.read("dcmt0", {"faults"});
+    ASSERT_TRUE(read.ok) << read.error_message;
+    ASSERT_EQ(read.values.size(), 1u);
+    EXPECT_EQ(read.values.at(0).value().uint64_value(), 0u);
+    EXPECT_FALSE(rt.resolve_function_id("rlht0", "clear_faults").has_value());  // baseline RLHT has none
+    anolis_provider_bread::runtime::reset();
+}
+
 TEST(BreadProviderRuntimeTest, SeededHealthOmitsModuleVersion) {
     // module_version reports what a device said at probe; mock inventory is
     // config-seeded, so no device said anything and the metric is absent even
