@@ -3,9 +3,12 @@
 #include <gtest/gtest.h>
 
 #include <map>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
+#include "core/runtime_state.hpp"
 #include "crumbs/session.hpp"
 #include "devices/common/inventory.hpp"
 
@@ -73,22 +76,41 @@ private:
 // Payload builders
 // ---------------------------------------------------------------------------
 
-static std::vector<uint8_t> make_state_payload(uint8_t mode, int16_t m1_pwm, int16_t m2_pwm, int16_t sp1, int16_t sp2,
-                                               int16_t pos1, int16_t pos2, int16_t spd1, int16_t spd2, uint8_t brakes,
-                                               uint8_t estop, uint8_t estop_count = 0) {
+static void append_u32_le(std::vector<uint8_t> &p, uint32_t v) {
+    append_u16_le(p, static_cast<uint16_t>(v & 0xFFFFu));
+    append_u16_le(p, static_cast<uint16_t>(v >> 16));
+}
+
+// The 19-byte module-major-4 GET_STATE. `sp1`/`sp2` are kept for the
+// callers' readability but are not on the wire: the setpoints are in
+// GET_SETPOINTS (script_setpoints_reply). `brakes` bit 0/1 and `estop` map to
+// DCMT_FLAG_BRAKE1/BRAKE2 and DCMT_FLAG_ESTOP.
+static std::vector<uint8_t> make_state_payload(uint8_t mode, int16_t m1_pwm, int16_t m2_pwm, int16_t /*sp1*/,
+                                               int16_t /*sp2*/, int32_t pos1, int32_t pos2, int16_t spd1, int16_t spd2,
+                                               uint8_t brakes, uint8_t estop, uint8_t estop_count = 0) {
+    uint8_t flags = 0;
+    if ((brakes & 0x01u) != 0u) flags |= DCMT_FLAG_BRAKE1;
+    if ((brakes & 0x02u) != 0u) flags |= DCMT_FLAG_BRAKE2;
+    if (estop != 0u) flags |= DCMT_FLAG_ESTOP;
     std::vector<uint8_t> p;
     append_u8(p, mode);
+    append_u8(p, flags);
     append_i16_le(p, m1_pwm);
     append_i16_le(p, m2_pwm);
-    append_i16_le(p, sp1);
-    append_i16_le(p, sp2);
-    append_i16_le(p, pos1);
-    append_i16_le(p, pos2);
+    append_u32_le(p, static_cast<uint32_t>(pos1));
+    append_u32_le(p, static_cast<uint32_t>(pos2));
     append_i16_le(p, spd1);
     append_i16_le(p, spd2);
-    append_u8(p, brakes);
-    append_u8(p, estop);
     append_u8(p, estop_count);
+    return p;
+}
+
+static std::vector<uint8_t> make_setpoints_payload(int32_t pos_sp1, int32_t pos_sp2, int16_t spd_sp1, int16_t spd_sp2) {
+    std::vector<uint8_t> p;
+    append_u32_le(p, static_cast<uint32_t>(pos_sp1));
+    append_u32_le(p, static_cast<uint32_t>(pos_sp2));
+    append_i16_le(p, spd_sp1);
+    append_i16_le(p, spd_sp2);
     return p;
 }
 
@@ -97,7 +119,7 @@ static std::vector<uint8_t> make_open_loop_payload(int16_t m1_pwm, int16_t m2_pw
                               BREAD_INVALID_I16, BREAD_INVALID_I16, brakes, estop);
 }
 
-static std::vector<uint8_t> make_closed_position_payload(int16_t sp1, int16_t sp2, int16_t pos1, int16_t pos2,
+static std::vector<uint8_t> make_closed_position_payload(int16_t sp1, int16_t sp2, int32_t pos1, int32_t pos2,
                                                          uint8_t brakes, uint8_t estop) {
     return make_state_payload(DCMT_MODE_CLOSED_POSITION, 0, 0, sp1, sp2, pos1, pos2, BREAD_INVALID_I16,
                               BREAD_INVALID_I16, brakes, estop);
@@ -134,6 +156,7 @@ struct DcmtAdapterTest : public ::testing::Test {
     inventory::InventoryDevice device;
 
     void SetUp() override {
+        forget_setpoints();
         ASSERT_TRUE(session.open().ok());
         device.address = 0x09;
         device.type = DeviceType::Dcmt;
@@ -142,6 +165,11 @@ struct DcmtAdapterTest : public ::testing::Test {
     void script_state_reply(std::vector<uint8_t> payload) {
         transport.read_replies[DCMT_OP_GET_STATE] =
             crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, std::move(payload)};
+    }
+
+    void script_setpoints_reply(int32_t pos_sp1, int32_t pos_sp2, int16_t spd_sp1, int16_t spd_sp2) {
+        transport.read_replies[DCMT_OP_GET_SETPOINTS] = crumbs::RawFrame{
+            DCMT_TYPE_ID, DCMT_OP_GET_SETPOINTS, make_setpoints_payload(pos_sp1, pos_sp2, spd_sp1, spd_sp2)};
     }
 
     static ValueMap make_args(std::initializer_list<std::pair<std::string, anolis::deviceprovider::v1::Value>> pairs) {
@@ -214,6 +242,7 @@ TEST_F(DcmtAdapterTest, ReadSignals_OpenLoop_ReturnsAllSignals) {
 TEST_F(DcmtAdapterTest, ReadSignals_ClosedPosition_EncoderFeedbackIsIndependent) {
     // target=1000, actual encoder reading=980, brakes off
     script_state_reply(make_closed_position_payload(1000, -1000, 980, -990, 0x00, 0x00));
+    script_setpoints_reply(1000, -1000, 7, 7);
 
     const auto result =
         read_signals(session, device, {"mode", "motor1_target", "motor1_value", "motor2_target", "motor2_value"});
@@ -234,6 +263,136 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedPosition_EncoderFeedbackIsIndependent)
     EXPECT_EQ(find("motor2_value")->value().int64_value(), -990);
 }
 
+// Module major 4: GET_STATE carries no setpoints, so a closed-loop target
+// comes from GET_SETPOINTS, cached as the contracts ask: reused while the
+// mode and flags match and nothing failed, read afresh after a change, a
+// successful call or an I/O failure. Open loop needs none.
+TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
+    using anolis::deviceprovider::v1::SignalValue;
+    const auto setpoint_queries = [&] {
+        int n = 0;
+        for (const auto &[address, frame] : transport.sent_frames) {
+            n += frame.opcode == crumbs::kSetReplyOpcode && !frame.payload.empty() &&
+                 frame.payload[0] == DCMT_OP_GET_SETPOINTS;
+        }
+        return n;
+    };
+    const std::vector<std::string> targets{"motor1_target", "motor2_target"};
+
+    script_state_reply(make_open_loop_payload(120, -80, 0x00, 0x00));
+    const auto open = read_signals(session, device, targets);
+    ASSERT_TRUE(open.ok) << open.error_message;
+    EXPECT_EQ(open.values.at(0).value().int64_value(), 120);
+    EXPECT_EQ(setpoint_queries(), 0) << "open loop's target is the PWM";
+
+    script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00));
+    script_setpoints_reply(100000, -100000, 11, 22);
+    const auto first = read_signals(session, device, {"motor1_target", "motor2_target", "motor1_value"});
+    ASSERT_TRUE(first.ok) << first.error_message;
+    EXPECT_EQ(first.values.at(0).value().int64_value(), 100000);
+    EXPECT_EQ(first.values.at(1).value().int64_value(), -100000);
+    EXPECT_EQ(first.values.at(0).quality(), SignalValue::QUALITY_OK);
+    EXPECT_EQ(first.values.at(2).value().int64_value(), 70000) << "an i32 position";
+    EXPECT_EQ(setpoint_queries(), 1);
+
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), 1) << "the same mode and flags reuse the reply";
+
+    // A brake, e-stop or fault flag: a hold moves the position setpoints
+    // every pass with the flags unchanged, so nothing is reused while set.
+    for (const auto &[brakes, estop] :
+         std::initializer_list<std::pair<uint8_t, uint8_t>>{{0x01, 0}, {0x02, 0}, {0, 1}}) {
+        SCOPED_TRACE(static_cast<int>(brakes) * 10 + estop);
+        script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, brakes, estop));
+        const int held = setpoint_queries();
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        EXPECT_EQ(setpoint_queries(), held + 2);
+    }
+    {
+        std::vector<uint8_t> faulted = make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00);
+        faulted[1] = DCMT_FLAG_FAULT;
+        script_state_reply(faulted);
+        const int held = setpoint_queries();
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        EXPECT_EQ(setpoint_queries(), held + 2) << "a latched fault";
+    }
+    // Back to clear flags: one query, then reuse.
+    script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00));
+    int n = setpoint_queries();
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 1);
+
+    // A successful call drops the cache.
+    ASSERT_TRUE(call(session, device, 2u,
+                     make_args({{"motor1_brake", make_bool_val(false)}, {"motor2_brake", make_bool_val(false)}}))
+                    .ok);
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 2);
+
+    // Speed mode reads the speed setpoints, a mode change reading afresh.
+    script_state_reply(make_closed_speed_payload(0, 0, 5, 6, 0x00, 0x00));
+    const auto speed = read_signals(session, device, targets);
+    ASSERT_TRUE(speed.ok) << speed.error_message;
+    EXPECT_EQ(speed.values.at(0).value().int64_value(), 11);
+    EXPECT_EQ(speed.values.at(1).value().int64_value(), 22);
+    EXPECT_EQ(setpoint_queries(), n + 3);
+
+    // A failed query: UNKNOWN targets, a side query, so the address stays
+    // unmarked and no recovery follows the next good read (#265).
+    transport.read_replies.erase(DCMT_OP_GET_SETPOINTS);
+    script_state_reply(make_closed_position_payload(0, 0, 0, 0, 0x00, 0x00));
+    const auto failed = read_signals(session, device, targets);
+    ASSERT_TRUE(failed.ok) << failed.error_message;
+    for (const auto &value : failed.values) {
+        EXPECT_EQ(value.quality(), SignalValue::QUALITY_UNKNOWN) << value.signal_id();
+        EXPECT_EQ(value.value().int64_value(), 0) << value.signal_id();
+    }
+    EXPECT_FALSE(session.last_op_failed(0x09));
+    EXPECT_FALSE(session.recovery_pending(0x09));
+
+    script_setpoints_reply(1, 2, 3, 4);
+    const auto again = read_signals(session, device, targets);
+    ASSERT_TRUE(again.ok);
+    EXPECT_EQ(again.values.at(0).value().int64_value(), 1);
+    const int cached = setpoint_queries();
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), cached) << "cached";
+
+    // Any failed I/O on the address since the reply (a reboot resets the
+    // setpoints) reads them afresh, with the state unchanged.
+    const auto state = transport.read_replies.at(DCMT_OP_GET_STATE);
+    transport.read_replies.erase(DCMT_OP_GET_STATE);
+    EXPECT_FALSE(read_signals(session, device, targets).ok);
+    transport.read_replies[DCMT_OP_GET_STATE] = state;
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), cached + 1);
+
+    // runtime::reset() empties the cache.
+    n = setpoint_queries();
+    runtime::reset();
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 1);
+
+    // A reply that is not this device's GET_SETPOINTS is a rejection.
+    for (const auto &[why, bad] : std::initializer_list<std::pair<const char *, crumbs::RawFrame>>{
+             {"another opcode", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, make_setpoints_payload(1, 2, 3, 4)}},
+             {"another type",
+              crumbs::RawFrame{RLHT_TYPE_ID, DCMT_OP_GET_SETPOINTS, make_setpoints_payload(1, 2, 3, 4)}},
+             {"too short", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_SETPOINTS, {0x01, 0x02}}}}) {
+        SCOPED_TRACE(why);
+        forget_setpoints();
+        transport.read_replies[DCMT_OP_GET_SETPOINTS] = bad;
+        const uint64_t rejected = session.stats_for(0x09).rejected;
+        const auto wrong = read_signals(session, device, targets);
+        ASSERT_TRUE(wrong.ok);
+        EXPECT_EQ(wrong.values.at(0).quality(), SignalValue::QUALITY_UNKNOWN);
+        EXPECT_EQ(session.stats_for(0x09).rejected, rejected + 1);
+    }
+}
+
 TEST_F(DcmtAdapterTest, ReadSignals_ClosedSpeed_ModeStringCorrect) {
     script_state_reply(make_closed_speed_payload(500, 500, 498, 501, 0x00, 0x00));
 
@@ -245,6 +404,7 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedSpeed_ModeStringCorrect) {
 
 TEST_F(DcmtAdapterTest, ReadSignals_ClosedSpeed_TachFeedbackIsIndependent) {
     script_state_reply(make_closed_speed_payload(500, -500, 498, -501, 0x00, 0x00));
+    script_setpoints_reply(7, 7, 500, -500);
 
     const auto result =
         read_signals(session, device, {"mode", "motor1_target", "motor1_value", "motor2_target", "motor2_value"});
@@ -474,7 +634,7 @@ TEST_F(DcmtAdapterTest, BuildFrame_ClearFaults_SendsAnEmptyClear) {
 }
 
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
-    // Only 4 bytes, too short for the fixed 20-byte payload.
+    // Only 4 bytes, too short for the fixed 19-byte payload.
     transport.read_replies[DCMT_OP_GET_STATE] =
         crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, {0x00, 0x10, 0x00, 0x10}};
 
@@ -484,11 +644,11 @@ TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_INTERNAL);
 }
 
-TEST_F(DcmtAdapterTest, ReadSignals_ModuleMajorOneNineteenBytePayload_ReturnsInternal) {
-    // Module major 1 firmware sent 19 bytes, without estop_count.
+TEST_F(DcmtAdapterTest, ReadSignals_ModuleMajorThreeTwentyBytePayload_ReturnsInternal) {
+    // Module major 3 firmware sent 20 bytes; the parser takes exactly 19.
     std::vector<uint8_t> payload = make_open_loop_payload(10, 20, 0x00, 0x00);
-    payload.pop_back();
-    ASSERT_EQ(payload.size(), 19u);
+    payload.push_back(0);
+    ASSERT_EQ(payload.size(), 20u);
     script_state_reply(payload);
 
     const auto result = read_signals(session, device, {"motor1_value"});
@@ -497,7 +657,7 @@ TEST_F(DcmtAdapterTest, ReadSignals_ModuleMajorOneNineteenBytePayload_ReturnsInt
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_INTERNAL);
 }
 
-TEST_F(DcmtAdapterTest, ReadSignals_EstopCount_DecodedFromTwentyBytePayload) {
+TEST_F(DcmtAdapterTest, ReadSignals_EstopCount_DecodedFromNineteenBytePayload) {
     script_state_reply(make_state_payload(DCMT_MODE_OPEN_LOOP, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0,
                                           BREAD_INVALID_I16, BREAD_INVALID_I16, 0x00, 0x00, 7));
 
@@ -683,25 +843,72 @@ TEST_F(DcmtAdapterTest, Call_SetMode_InvalidMode_ReturnsInvalidArgument) {
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
 }
 
-TEST_F(DcmtAdapterTest, Call_SetSetpoint_SendsCorrectPayload) {
-    const auto args = make_args({
-        {"motor1_target", make_int64_val(1000)},
-        {"motor2_target", make_int64_val(-500)},
-    });
+// The contracts' own SET_SETPOINT helper, run through a capturing write_fn,
+// gives the reference payload the provider's frame must match byte for byte.
+std::vector<uint8_t> contracts_set_setpoint_payload(uint8_t loop, int32_t target1, int32_t target2) {
+    struct Capture {
+        std::vector<uint8_t> bytes;
+    } capture;
+    crumbs_context_t ctx{};
+    crumbs_init(&ctx, CRUMBS_ROLE_CONTROLLER, 0);
+    crumbs_device_t dev{};
+    dev.ctx = &ctx;
+    dev.addr = 0x09;
+    dev.io = &capture;
+    dev.write_fn = [](void *user, uint8_t, const uint8_t *data, size_t len) -> int {
+        static_cast<Capture *>(user)->bytes.assign(data, data + len);
+        return 0;
+    };
+    EXPECT_EQ(dcmt_send_set_setpoint(&dev, loop, target1, target2), 0);
 
-    const auto result = call(session, device, 4u, args);
+    crumbs_message_t msg{};
+    EXPECT_EQ(crumbs_decode_message(capture.bytes.data(), capture.bytes.size(), &msg, nullptr), 0);
+    EXPECT_EQ(msg.opcode, DCMT_OP_SET_SETPOINT);
+    return {msg.data, msg.data + msg.data_len};
+}
 
-    ASSERT_TRUE(result.ok);
-    const crumbs::RawFrame *sent = sent_with_opcode(transport, DCMT_OP_SET_SETPOINT);
-    ASSERT_NE(sent, nullptr);
-    const auto &payload = sent->payload;
-    ASSERT_EQ(payload.size(), 4u);
+// Module major 4: one 9-byte SET_SETPOINT, [loop][target1:i32][target2:i32],
+// as the contracts encode it. Targets past int16 now fit.
+TEST_F(DcmtAdapterTest, Call_SetSetpoint_SendsTheNineByteForm) {
+    for (const auto &[name, byte, t1, t2] : std::initializer_list<std::tuple<std::string, uint8_t, int32_t, int32_t>>{
+             {"position", DCMT_PID_LOOP_POSITION, 100000, -500}, {"speed", DCMT_PID_LOOP_SPEED, 300, -40}}) {
+        SCOPED_TRACE(name);
+        transport.sent_frames.clear();
+        const auto result = call(session, device, 4u,
+                                 make_args({{"loop", make_string_val(name)},
+                                            {"motor1_target", make_int64_val(t1)},
+                                            {"motor2_target", make_int64_val(t2)}}));
+        ASSERT_TRUE(result.ok) << result.error_message;
+        const crumbs::RawFrame *sent = sent_with_opcode(transport, DCMT_OP_SET_SETPOINT);
+        ASSERT_NE(sent, nullptr);
+        ASSERT_EQ(sent->payload.size(), DCMT_SET_SETPOINT_PAYLOAD_LEN);
+        EXPECT_EQ(sent->payload, contracts_set_setpoint_payload(byte, t1, t2));
+    }
+}
 
-    int16_t t1 = 0, t2 = 0;
-    read_i16_le(payload, 0u, t1);
-    read_i16_le(payload, 2u, t2);
-    EXPECT_EQ(t1, 1000);
-    EXPECT_EQ(t2, -500);
+// `loop` is required and must be a loop; each loop's targets are bounded by
+// the contracts' maxima, which the firmware also enforces.
+TEST_F(DcmtAdapterTest, BuildFrame_SetSetpoint_LoopRequiredAndTargetsBoundedPerLoop) {
+    const auto build = [&](std::optional<std::string> loop, int64_t t1, int64_t t2) {
+        ValueMap args = make_args({{"motor1_target", make_int64_val(t1)}, {"motor2_target", make_int64_val(t2)}});
+        if (loop) args["loop"] = make_string_val(*loop);
+        crumbs::RawFrame frame;
+        return build_frame(4, args, frame);
+    };
+    EXPECT_EQ(build(std::nullopt, 0, 0).error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+    EXPECT_EQ(build("torque", 0, 0).error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+
+    EXPECT_TRUE(build("position", DCMT_POSITION_TARGET_MAX, -DCMT_POSITION_TARGET_MAX).ok);
+    EXPECT_EQ(build("position", int64_t{DCMT_POSITION_TARGET_MAX} + 1, 0).error_code,
+              anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+    EXPECT_EQ(build("position", 0, -int64_t{DCMT_POSITION_TARGET_MAX} - 1).error_code,
+              anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+
+    EXPECT_TRUE(build("speed", DCMT_SPEED_TARGET_MAX, -DCMT_SPEED_TARGET_MAX).ok);
+    EXPECT_EQ(build("speed", int64_t{DCMT_SPEED_TARGET_MAX} + 1, 0).error_code,
+              anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+    EXPECT_EQ(build("speed", 0, -int64_t{DCMT_SPEED_TARGET_MAX} - 1).error_code,
+              anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
 }
 
 // The contracts' own SET_PID helper, run through a capturing write_fn, gives
@@ -858,7 +1065,9 @@ TEST_F(DcmtAdapterTest, Call_SetOpenLoop_RefusedWhileThatMotorsBrakeIsEngaged) {
 TEST_F(DcmtAdapterTest, Call_SetSetpoint_RefusedWhileThatMotorsBrakeIsEngaged) {
     script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x01u, 0u));  // motor1 braked
     const auto result = call(session, device, 4u,
-                             make_args({{"motor1_target", make_int64_val(500)}, {"motor2_target", make_int64_val(0)}}));
+                             make_args({{"loop", make_string_val("speed")},
+                                        {"motor1_target", make_int64_val(500)},
+                                        {"motor2_target", make_int64_val(0)}}));
 
     EXPECT_FALSE(result.ok);
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
@@ -866,41 +1075,8 @@ TEST_F(DcmtAdapterTest, Call_SetSetpoint_RefusedWhileThatMotorsBrakeIsEngaged) {
     EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
 }
 
-// #217: `loop` selects the 5-byte SET_SETPOINT, [loop][target1][target2];
-// without it, the 4-byte form as before. An undefined loop is refused.
-TEST_F(DcmtAdapterTest, BuildFrame_SetSetpointLoop_PutsTheLoopBeforeTheTargets) {
-    for (const auto &[name, byte] : std::initializer_list<std::pair<std::string, uint8_t>>{
-             {"position", DCMT_PID_LOOP_POSITION}, {"speed", DCMT_PID_LOOP_SPEED}}) {
-        SCOPED_TRACE(name);
-        crumbs::RawFrame frame;
-        ASSERT_TRUE(build_frame(4,
-                                make_args({{"motor1_target", make_int64_val(300)},
-                                           {"motor2_target", make_int64_val(-40)},
-                                           {"loop", make_string_val(name)}}),
-                                frame)
-                        .ok);
-        EXPECT_EQ(frame.opcode, DCMT_OP_SET_SETPOINT);
-        ASSERT_EQ(frame.payload.size(), DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN);
-        EXPECT_EQ(frame.payload[0], byte);
-        int16_t t1 = 0, t2 = 0;
-        read_i16_le(frame.payload, 1u, t1);
-        read_i16_le(frame.payload, 3u, t2);
-        EXPECT_EQ(t1, 300);
-        EXPECT_EQ(t2, -40);
-    }
-    crumbs::RawFrame bad;
-    const auto refused = build_frame(4,
-                                     make_args({{"motor1_target", make_int64_val(0)},
-                                                {"motor2_target", make_int64_val(0)},
-                                                {"loop", make_string_val("torque")}}),
-                                     bad);
-    EXPECT_FALSE(refused.ok);
-    EXPECT_EQ(refused.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
-}
-
-// #217: the brake check reads the targets after the loop byte. A zero speed
-// setpoint goes out to a braked board, and a nonzero one is refused; read at
-// the 4-byte offsets, the loop byte would look like a nonzero motor 1 target.
+// The brake check reads the i32 targets after the loop byte. A zero speed
+// setpoint goes out to a braked board, and a nonzero one is refused.
 TEST_F(DcmtAdapterTest, Call_SetSetpointLoop_TheBrakeCheckReadsTheTargets) {
     script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x01u, 0u));  // motor1 braked
     const auto zero = call(session, device, 4u,
@@ -926,7 +1102,7 @@ TEST_F(DcmtAdapterTest, Call_SetSetpointLoop_TheBrakeCheckReadsTheTargets) {
     EXPECT_EQ(braked.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
     EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
 
-    // Motor 2 braked: its target is read at offset 3, after the loop byte.
+    // Motor 2 braked: its target is read at offset 5, after target 1.
     script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x02u, 0u));
     transport.sent_frames.clear();
     const auto motor2 = call(session, device, 4u,

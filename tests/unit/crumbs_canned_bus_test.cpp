@@ -111,6 +111,34 @@ TEST(CrumbsCannedBusTest, RoundTripsThroughCrumbsTransportDecode) {
     EXPECT_EQ(reply.payload.size(), 19u);
 }
 
+// Module major 4: a DCMT answers the 19-byte GET_STATE and a 12-byte
+// GET_SETPOINTS (both loops' setpoints at 0), which the contracts parse.
+TEST(CrumbsCannedBusTest, DcmtAnswersModuleMajorFourStateAndSetpoints) {
+    constexpr uint8_t kDcmtAddr = 0x14;
+    auto canned = std::make_unique<CrumbsCannedBus>("mock://canned-test");
+    canned->add_device(kDcmtAddr, DCMT_TYPE_ID);
+    CrumbsTransport transport(std::move(canned));
+    ASSERT_TRUE(transport.open(test_options()).ok());
+
+    RawFrame state;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_STATE)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, state, 50000).ok());
+    dcmt_state_result_t parsed_state{};
+    ASSERT_EQ(dcmt_parse_state_payload(state.payload.data(), static_cast<uint8_t>(state.payload.size()), &parsed_state),
+              0);
+
+    RawFrame setpoints;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_SETPOINTS)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, setpoints, 50000).ok());
+    EXPECT_EQ(setpoints.opcode, static_cast<uint8_t>(DCMT_OP_GET_SETPOINTS));
+    dcmt_setpoints_t parsed{};
+    ASSERT_EQ(
+        dcmt_parse_setpoints_payload(setpoints.payload.data(), static_cast<uint8_t>(setpoints.payload.size()), &parsed),
+        0);
+    EXPECT_EQ(parsed.pos_sp1, 0);
+    EXPECT_EQ(parsed.spd_sp2, 0);
+}
+
 TEST(CrumbsCannedBusFaultTest, CorruptInjectionBreaksTheDecode) {
     // corrupt_every=1 flips a byte of the read frame; the CRC no longer matches,
     // so the real decoder rejects it (DecodeFailed) instead of silently passing.

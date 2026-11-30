@@ -28,6 +28,7 @@
 #include "devices/common/safe_outputs.hpp"
 #include "devices/common/watchdog.hpp"
 #include "devices/common/watchdog_keepalive.hpp"
+#include "devices/dcmt/dcmt_adapter.hpp"
 #include "logging/logger.hpp"
 
 namespace anolis_provider_bread::runtime {
@@ -87,6 +88,7 @@ void publish_not_ready(RuntimeState state, const std::string &reason) {
 }  // namespace
 
 void reset() {
+    dcmt::forget_setpoints();
     // Destroy session before transport, and do it outside the lock so teardown
     // does not block unrelated snapshot readers longer than necessary.
     std::unique_ptr<crumbs::Session> old_session;
