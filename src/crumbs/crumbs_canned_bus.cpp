@@ -14,6 +14,7 @@
 
 extern "C" {
 #include <bread/bread_caps.h>
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/dcmt_ops.h>
 #include <bread/rlht_ops.h>
@@ -120,6 +121,8 @@ void CrumbsCannedBus::reject_next(uint8_t address, uint8_t reason) {
 
 void CrumbsCannedBus::drop_next(uint8_t address, int count) { devices_[address].drop_count += count; }
 
+void CrumbsCannedBus::latch_faults(uint8_t address, uint8_t bits) { devices_[address].faults |= bits; }
+
 void CrumbsCannedBus::fail_state_reads(uint8_t address, int count) { devices_[address].state_read_failures = count; }
 
 void CrumbsCannedBus::fail_ack_reads(uint8_t address, int count, int skip) {
@@ -224,6 +227,8 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
         // Like the firmware, a clear carrying a payload is rejected and the
         // trip stays set.
         it->second.watchdog_tripped = false;
+    } else if (message.opcode == BREAD_OP_CLEAR_FAULTS && message.data_len == BREAD_FAULTS_CLEAR_PAYLOAD_LEN) {
+        it->second.faults = 0;
     }
 }
 
@@ -254,6 +259,8 @@ I2cStatus CrumbsCannedBus::emit_reply(uint8_t address, uint8_t *rx_data, size_t 
         payload = build_rlht_state_payload(dev);
     } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_STATE) {
         payload = build_dcmt_state_payload(dev);
+    } else if (dev.pending_reply_opcode == BREAD_OP_GET_FAULTS) {
+        payload = {dev.faults};
     } else if (dev.pending_reply_opcode == BREAD_OP_GET_WATCHDOG) {
         payload = build_watchdog_payload(dev.watchdog_timeout_ms, dev.watchdog_tripped, dev.watchdog_trip_count);
     } else if (dev.pending_reply_opcode == CRUMBS_CMD_GET_ACK) {

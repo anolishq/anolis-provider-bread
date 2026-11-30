@@ -10,6 +10,7 @@
 #include "devices/common/inventory.hpp"
 
 extern "C" {
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/dcmt_ops.h>
 }
@@ -304,6 +305,56 @@ TEST_F(DcmtAdapterTest, ReadSignals_DefaultSet_IsCuratedSubset) {
     EXPECT_EQ(result.values.at(1).signal_id(), "motor2_value");
     EXPECT_EQ(result.values.at(2).signal_id(), "motor1_brake");
     EXPECT_EQ(result.values.at(3).signal_id(), "motor2_brake");
+}
+
+// #217: the faults signal comes from GET_FAULTS, queried only when asked for
+// on firmware advertising DCMT_CAP_FAULTS; a failed query reports it with
+// QUALITY_UNKNOWN and leaves the state signals as read.
+TEST_F(DcmtAdapterTest, ReadSignals_Faults_QueriedOnlyWhenAskedAndAdvertised) {
+    script_state_reply(make_open_loop_payload(0, 0, 0x00, 0x00));
+    transport.read_replies[BREAD_OP_GET_FAULTS] =
+        crumbs::RawFrame{DCMT_TYPE_ID, BREAD_OP_GET_FAULTS, {DCMT_FAULT_M2_STALL}};
+    const auto queried = [&] { return sent_with_opcode(transport, crumbs::kSetReplyOpcode) != nullptr; };
+    const auto fault_queries = [&] {
+        int n = 0;
+        for (const auto &[address, frame] : transport.sent_frames) {
+            n += frame.opcode == crumbs::kSetReplyOpcode && !frame.payload.empty() &&
+                 frame.payload[0] == BREAD_OP_GET_FAULTS;
+        }
+        return n;
+    };
+    ASSERT_FALSE(queried());
+
+    // Not advertised: not offered, not queried.
+    EXPECT_TRUE(read_signals(session, device, {"faults"}).values.empty());
+    EXPECT_EQ(fault_queries(), 0);
+
+    device.capability_profile.flags = DCMT_CAP_FAULTS;
+    // The default set leaves it out.
+    ASSERT_TRUE(read_signals(session, device, {}).ok);
+    EXPECT_EQ(fault_queries(), 0);
+
+    const auto asked = read_signals(session, device, {"motor1_value", "faults"});
+    ASSERT_TRUE(asked.ok) << asked.error_message;
+    ASSERT_EQ(asked.values.size(), 2u);
+    EXPECT_EQ(asked.values.at(1).signal_id(), "faults");
+    EXPECT_EQ(asked.values.at(1).value().uint64_value(), DCMT_FAULT_M2_STALL);
+    EXPECT_EQ(asked.values.at(1).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_OK);
+    EXPECT_EQ(fault_queries(), 1);
+
+    transport.read_replies.erase(BREAD_OP_GET_FAULTS);
+    const auto failed = read_signals(session, device, {"motor1_value", "faults"});
+    ASSERT_TRUE(failed.ok) << failed.error_message;
+    ASSERT_EQ(failed.values.size(), 2u);
+    EXPECT_EQ(failed.values.at(0).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_OK);
+    EXPECT_EQ(failed.values.at(1).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN);
+}
+
+TEST_F(DcmtAdapterTest, BuildFrame_ClearFaults_SendsAnEmptyClear) {
+    crumbs::RawFrame frame;
+    ASSERT_TRUE(build_frame(8, {}, frame).ok);
+    EXPECT_EQ(frame.opcode, BREAD_OP_CLEAR_FAULTS);
+    EXPECT_TRUE(frame.payload.empty());
 }
 
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
