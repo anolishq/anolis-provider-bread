@@ -448,36 +448,46 @@ TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
     }
 }
 
-// #217: set_setpoint takes `loop` only on firmware with the 5-byte form, and
-// `speed` only where the speed loop is advertised.
-TEST(BreadInventoryTest, SetSetpointLoopOfferedOnlyWithTheSetpointLoopCap) {
-    const uint32_t position = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION;
-    const auto loop_arg = [](const InventoryDevice &device) -> const anolis::deviceprovider::v1::ArgSpec * {
+// Module major 4: set_setpoint always takes a required `loop`, listing the
+// loops the firmware advertises, and its targets are bounded for the widest.
+TEST(BreadInventoryTest, SetSetpointLoopIsRequiredAndListsTheAdvertisedLoops) {
+    const auto arg_of = [](const InventoryDevice &device,
+                           const std::string &name) -> const anolis::deviceprovider::v1::ArgSpec * {
         const auto *fn = find_function(device, "set_setpoint");
         if (fn == nullptr) {
             return nullptr;
         }
         for (const auto &arg : fn->args()) {
-            if (arg.name() == "loop") {
+            if (arg.name() == name) {
                 return &arg;
             }
         }
         return nullptr;
     };
-    const InventoryDevice old = queried_device(DeviceType::Dcmt, position);
-    EXPECT_EQ(loop_arg(old), nullptr);
-
-    const InventoryDevice position_device = queried_device(DeviceType::Dcmt, position | DCMT_CAP_SETPOINT_LOOP);
-    const auto *position_only = loop_arg(position_device);
-    ASSERT_NE(position_only, nullptr);
-    EXPECT_FALSE(position_only->required());
-    EXPECT_EQ(allowed_values(*position_only), (std::vector<std::string>{"position"}));
-
-    const InventoryDevice speed_device =
-        queried_device(DeviceType::Dcmt, position | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_SETPOINT_LOOP);
-    const auto *both = loop_arg(speed_device);
-    ASSERT_NE(both, nullptr);
-    EXPECT_EQ(allowed_values(*both), (std::vector<std::string>{"position", "speed"}));
+    const struct {
+        uint32_t flags;
+        std::vector<std::string> loops;
+        int64_t max;
+    } cases[] = {
+        {DCMT_CAP_CLOSED_LOOP_POSITION, {"position"}, DCMT_POSITION_TARGET_MAX},
+        {DCMT_CAP_CLOSED_LOOP_SPEED, {"speed"}, DCMT_SPEED_TARGET_MAX},
+        {DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED, {"position", "speed"}, DCMT_POSITION_TARGET_MAX},
+    };
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.flags);
+        const InventoryDevice device = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.flags);
+        const auto *loop = arg_of(device, "loop");
+        ASSERT_NE(loop, nullptr);
+        EXPECT_TRUE(loop->required());
+        EXPECT_EQ(allowed_values(*loop), c.loops);
+        for (const char *name : {"motor1_target", "motor2_target"}) {
+            const auto *target = arg_of(device, name);
+            ASSERT_NE(target, nullptr) << name;
+            EXPECT_EQ(target->min_int64(), -c.max) << name;
+            EXPECT_EQ(target->max_int64(), c.max) << name;
+        }
+    }
+    EXPECT_EQ(find_function(queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS), "set_setpoint"), nullptr);
 }
 
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {

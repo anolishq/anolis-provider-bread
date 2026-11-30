@@ -45,14 +45,6 @@ commit messages only.
   with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
   DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
   do.
-- `set_setpoint` takes an optional `loop` (`position`, and `speed` where
-  `DCMT_CAP_CLOSED_LOOP_SPEED` is advertised) on DCMT firmware advertising
-  `DCMT_CAP_SETPOINT_LOOP` (contracts 0.11, #217), and sends the 5-byte
-  SET_SETPOINT, which writes only that loop's setpoints. That firmware reads
-  the 4-byte form as position setpoints only, so in `closed_speed` pass
-  `loop: speed`; without `loop` the call sends the 4-byte form as before. The
-  brake check before a nonzero setpoint reads the targets after the loop
-  byte, so a zero speed setpoint still goes out to a braked board.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
@@ -76,6 +68,30 @@ commit messages only.
   now advertises `DCMT_CAP_WATCHDOG_LEASE`, as Slice_DCMT `main` does.
 
 ### Changed
+
+- **Breaking, DCMT module major 4** (bread-crumbs-contracts 0.14.0, #217).
+  The provider accepts only DCMT firmware built against contracts 0.14 or
+  later and refuses major 3 as `IncompatibleModuleMajor`; flash the DCMT
+  firmware and deploy this provider together. RLHT is unchanged.
+  - GET_STATE is 19 bytes. `motorN_brake` and `estop` come from its `flags`
+    byte. `motorN_value` in `closed_position` is the encoder count, now
+    32-bit, wrapping modulo 2^32.
+  - In the closed-loop modes `motorN_target` comes from GET_SETPOINTS, the
+    loop's stored setpoint. The reply is cached per device, as the contracts
+    ask: it is read again when GET_STATE's mode or flags change, after a
+    successful call, after any failed I/O on the address, or once it is 10 s
+    old. It is a side query (#265): when it fails, the targets read 0 with
+    `QUALITY_UNKNOWN` and nothing is marked. In open loop the target is the
+    PWM and nothing extra is sent.
+  - `set_setpoint` sends the one 9-byte SET_SETPOINT,
+    `[loop][target1:i32][target2:i32]`, and its `loop` argument is now
+    required, listing the loops the firmware advertises: no default writes
+    the right loop in both modes. Position targets are within
+    ±16,777,215 counts (`DCMT_POSITION_TARGET_MAX`) and speed targets within
+    ±32,767 RPM; outside is `OUT_OF_RANGE`. A call without `loop` is now
+    `INVALID_ARGUMENT`.
+  - `DCMT_CAP_SETPOINT_LOOP` is gone from the contracts, and with it the
+    4- and 5-byte forms.
 
 - **Breaking:** builds against bread-crumbs-contracts 0.13.0 and CRUMBS
   0.17.0 (from 0.9.0 and 0.16.0), the versions Slice_DCMT and Slice_RLHT

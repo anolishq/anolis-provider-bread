@@ -59,4 +59,7 @@ AdapterCallResult call(crumbs::Session &session, const inventory::InventoryDevic
 /** @brief The calls that drive this device's outputs safe, in order (safe_outputs.hpp). */
 std::vector<SafeOutputStep> safe_output_steps();
 
+/** @brief Drop every cached GET_SETPOINTS reply (runtime reset, tests). */
+void forget_setpoints();
+
 }  // namespace anolis_provider_bread::dcmt

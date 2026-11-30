@@ -350,28 +350,29 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     }
 
     if ((flags & (DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED)) != 0u) {
-        auto *set_setpoint = add_function(caps, 4, "set_setpoint", "Set DCMT control targets.", CAT_CONFIG);
-        auto *t1_arg = add_arg(*set_setpoint, "motor1_target", VT_INT64, "Motor 1 target value.", true);
-        t1_arg->set_min_int64(INT16_MIN);
-        t1_arg->set_max_int64(INT16_MAX);
-        auto *t2_arg = add_arg(*set_setpoint, "motor2_target", VT_INT64, "Motor 2 target value.", true);
-        t2_arg->set_min_int64(INT16_MIN);
-        t2_arg->set_max_int64(INT16_MAX);
-        // The 5-byte SET_SETPOINT (contracts 0.11, #217): write one loop's
-        // setpoints. Without it, firmware with the capability writes the
-        // position setpoints only, so closed_speed needs loop "speed".
-        if ((flags & DCMT_CAP_SETPOINT_LOOP) != 0u) {
-            const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
-            auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
-                                 speed ? "Which loop's setpoints to write: position (encoder counts) or speed (RPM). "
-                                         "Leave it out to write the position setpoints."
-                                       : "Which loop's setpoints to write: position (encoder counts). Leave it out "
-                                         "to write the position setpoints.",
-                                 false);
-            loop->add_allowed_values("position");
-            if (speed) {
-                loop->add_allowed_values("speed");
-            }
+        auto *set_setpoint = add_function(caps, 4, "set_setpoint", "Set one loop's DCMT control targets.", CAT_CONFIG);
+        // The 9-byte SET_SETPOINT (module major 4) writes the named loop's
+        // setpoints only: position targets in encoder counts within
+        // +/-DCMT_POSITION_TARGET_MAX, speed targets in RPM within
+        // +/-DCMT_SPEED_TARGET_MAX, which the adapter checks per loop.
+        const bool position = (flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u;
+        const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
+        auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
+                             position && speed ? "Which loop's setpoints to write: position or speed."
+                             : position        ? "Which loop's setpoints to write: position."
+                                               : "Which loop's setpoints to write: speed.",
+                             true);
+        if (position) loop->add_allowed_values("position");
+        if (speed) loop->add_allowed_values("speed");
+        const int64_t max = position ? DCMT_POSITION_TARGET_MAX : DCMT_SPEED_TARGET_MAX;
+        for (const char *name : {"motor1_target", "motor2_target"}) {
+            auto *target = add_arg(*set_setpoint, name, VT_INT64,
+                                   std::format("Motor {} target: encoder counts (position, within +/-{}) or RPM "
+                                               "(speed, within +/-{}).",
+                                               name[5], DCMT_POSITION_TARGET_MAX, DCMT_SPEED_TARGET_MAX),
+                                   true);
+            target->set_min_int64(-max);
+            target->set_max_int64(max);
         }
     }
 
