@@ -110,6 +110,7 @@ INSTANTIATE_TEST_SUITE_P(
                       RefusalCase{BREAD_REFUSE_UNDEFINED_VALUE, Status::CODE_INVALID_ARGUMENT, "UNDEFINED_VALUE"},
                       RefusalCase{BREAD_REFUSE_UNKNOWN_OP, Status::CODE_INVALID_ARGUMENT, "UNKNOWN_OP"},
                       RefusalCase{BREAD_REFUSE_NOT_BUILT, Status::CODE_UNIMPLEMENTED, "NOT_BUILT"},
+                      RefusalCase{BREAD_REFUSE_FAULT, Status::CODE_FAILED_PRECONDITION, "FAULT"},
                       RefusalCase{0x80, Status::CODE_FAILED_PRECONDITION, "0x80"}));
 
 TEST_F(SetConfirmTest, RejectedIsInternalNamingTheReason) {
