@@ -108,11 +108,11 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
 
 // GET_SETPOINTS, cached per address. The contracts ask for it after a
 // command or a change in GET_STATE's mode or flags, not at the GET_STATE
-// rate, and the firmware moves the setpoints itself only through a hold or
-// a fault, which change the mode or flags. A cached reply is reused while the
-// mode and flags match, no I/O on the address has failed since (a reboot
-// resets the setpoints) and it is under kSetpointsMaxAge old; a successful
-// call drops it.
+// rate. The firmware moves the position setpoints itself while a hold keeps
+// a brake on, every pass and with the flags unchanged, so a reply is reused
+// only while the flags are clear (no brake, e-stop or fault), the mode
+// matches, no I/O on the address has failed since (a reboot resets the
+// setpoints) and it is under kSetpointsMaxAge old; a successful call drops it.
 constexpr auto kSetpointsMaxAge = std::chrono::seconds(10);
 
 struct CachedSetpoints {
@@ -139,8 +139,9 @@ bool read_setpoints(crumbs::Session &session, uint8_t address, const DcmtState &
     {
         const std::lock_guard<std::mutex> lock(g_setpoints_mutex);
         const auto it = g_setpoints.find(address);
-        if (it != g_setpoints.end() && it->second.mode == state.mode && it->second.flags == state.flags &&
-            it->second.failed == failed && now - it->second.read_at < kSetpointsMaxAge) {
+        if (it != g_setpoints.end() && state.flags == 0u && it->second.mode == state.mode &&
+            it->second.flags == state.flags && it->second.failed == failed &&
+            now - it->second.read_at < kSetpointsMaxAge) {
             out = it->second.setpoints;
             return true;
         }

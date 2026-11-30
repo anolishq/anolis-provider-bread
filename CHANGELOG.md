@@ -78,9 +78,10 @@ commit messages only.
     32-bit, wrapping modulo 2^32.
   - In the closed-loop modes `motorN_target` comes from GET_SETPOINTS, the
     loop's stored setpoint. The reply is cached per device, as the contracts
-    ask: it is read again when GET_STATE's mode or flags change, after a
-    successful call, after any failed I/O on the address, or once it is 10 s
-    old. It is a side query (#265): when it fails, the targets read 0 with
+    ask: it is reused only while GET_STATE's flags are clear (no brake, e-stop
+    or fault; a hold moves the position setpoints every pass) and its mode
+    and flags are unchanged, and read again after a successful call, after
+    any failed I/O on the address, or once it is 10 s old. It is a side query (#265): when it fails, the targets read 0 with
     `QUALITY_UNKNOWN` and nothing is marked. In open loop the target is the
     PWM and nothing extra is sent.
   - `set_setpoint` sends the one 9-byte SET_SETPOINT,

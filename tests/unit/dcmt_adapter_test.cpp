@@ -8,6 +8,7 @@
 #include <tuple>
 #include <vector>
 
+#include "core/runtime_state.hpp"
 #include "crumbs/session.hpp"
 #include "devices/common/inventory.hpp"
 
@@ -297,25 +298,38 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
     ASSERT_TRUE(read_signals(session, device, targets).ok);
     EXPECT_EQ(setpoint_queries(), 1) << "the same mode and flags reuse the reply";
 
-    // A change in the flags (here a brake) reads them afresh.
-    script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, 0x01, 0x00));
+    // A brake, e-stop or fault flag: a hold moves the position setpoints
+    // every pass with the flags unchanged, so nothing is reused while set.
+    for (const auto &[brakes, estop] :
+         std::initializer_list<std::pair<uint8_t, uint8_t>>{{0x01, 0}, {0x02, 0}, {0, 1}}) {
+        SCOPED_TRACE(static_cast<int>(brakes) * 10 + estop);
+        script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, brakes, estop));
+        const int held = setpoint_queries();
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        ASSERT_TRUE(read_signals(session, device, targets).ok);
+        EXPECT_EQ(setpoint_queries(), held + 2);
+    }
+    // Back to clear flags: one query, then reuse.
+    script_state_reply(make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00));
+    int n = setpoint_queries();
     ASSERT_TRUE(read_signals(session, device, targets).ok);
-    EXPECT_EQ(setpoint_queries(), 2);
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 1);
 
     // A successful call drops the cache.
     ASSERT_TRUE(call(session, device, 2u,
-                     make_args({{"motor1_brake", make_bool_val(true)}, {"motor2_brake", make_bool_val(false)}}))
+                     make_args({{"motor1_brake", make_bool_val(false)}, {"motor2_brake", make_bool_val(false)}}))
                     .ok);
     ASSERT_TRUE(read_signals(session, device, targets).ok);
-    EXPECT_EQ(setpoint_queries(), 3);
+    EXPECT_EQ(setpoint_queries(), n + 2);
 
-    // Speed mode reads the speed setpoints.
-    script_state_reply(make_closed_speed_payload(0, 0, 5, 6, 0x01, 0x00));
+    // Speed mode reads the speed setpoints, a mode change reading afresh.
+    script_state_reply(make_closed_speed_payload(0, 0, 5, 6, 0x00, 0x00));
     const auto speed = read_signals(session, device, targets);
     ASSERT_TRUE(speed.ok) << speed.error_message;
     EXPECT_EQ(speed.values.at(0).value().int64_value(), 11);
     EXPECT_EQ(speed.values.at(1).value().int64_value(), 22);
-    EXPECT_EQ(setpoint_queries(), 4);
+    EXPECT_EQ(setpoint_queries(), n + 3);
 
     // A failed query: UNKNOWN targets, a side query, so the address stays
     // unmarked and no recovery follows the next good read (#265).
@@ -347,15 +361,27 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
     ASSERT_TRUE(read_signals(session, device, targets).ok);
     EXPECT_EQ(setpoint_queries(), cached + 1);
 
+    // runtime::reset() empties the cache.
+    n = setpoint_queries();
+    runtime::reset();
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 1);
+
     // A reply that is not this device's GET_SETPOINTS is a rejection.
-    forget_setpoints();
-    transport.read_replies[DCMT_OP_GET_SETPOINTS] =
-        crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, make_setpoints_payload(1, 2, 3, 4)};
-    const uint64_t rejected = session.stats_for(0x09).rejected;
-    const auto wrong = read_signals(session, device, targets);
-    ASSERT_TRUE(wrong.ok);
-    EXPECT_EQ(wrong.values.at(0).quality(), SignalValue::QUALITY_UNKNOWN);
-    EXPECT_EQ(session.stats_for(0x09).rejected, rejected + 1);
+    for (const auto &[why, bad] : std::initializer_list<std::pair<const char *, crumbs::RawFrame>>{
+             {"another opcode", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, make_setpoints_payload(1, 2, 3, 4)}},
+             {"another type",
+              crumbs::RawFrame{RLHT_TYPE_ID, DCMT_OP_GET_SETPOINTS, make_setpoints_payload(1, 2, 3, 4)}},
+             {"too short", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_SETPOINTS, {0x01, 0x02}}}}) {
+        SCOPED_TRACE(why);
+        forget_setpoints();
+        transport.read_replies[DCMT_OP_GET_SETPOINTS] = bad;
+        const uint64_t rejected = session.stats_for(0x09).rejected;
+        const auto wrong = read_signals(session, device, targets);
+        ASSERT_TRUE(wrong.ok);
+        EXPECT_EQ(wrong.values.at(0).quality(), SignalValue::QUALITY_UNKNOWN);
+        EXPECT_EQ(session.stats_for(0x09).rejected, rejected + 1);
+    }
 }
 
 TEST_F(DcmtAdapterTest, ReadSignals_ClosedSpeed_ModeStringCorrect) {
