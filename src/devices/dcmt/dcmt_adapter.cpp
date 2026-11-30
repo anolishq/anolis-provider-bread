@@ -38,6 +38,20 @@ constexpr const char *kSigMotor1Brake = "motor1_brake";
 constexpr const char *kSigMotor2Brake = "motor2_brake";
 constexpr const char *kSigEstop = "estop";
 constexpr const char *kSigEstopCount = "estop_count";
+// GET_INPUTS (DCMT_CAP_INPUTS, contracts 0.12): raw averaged ADC counts of
+// the encoder-header pins built as analog inputs, and the ADC resolution.
+constexpr const char *kSigInputBits = "input_adc_bits";
+struct InputPin {
+    const char *signal;
+    uint8_t valid_bit;
+    uint16_t dcmt_inputs_t::*counts;
+};
+constexpr InputPin kInputPins[] = {
+    {"input_p1a", DCMT_INPUT_VALID_P1A, &dcmt_inputs_t::p1a},
+    {"input_p1b", DCMT_INPUT_VALID_P1B, &dcmt_inputs_t::p1b},
+    {"input_p2a", DCMT_INPUT_VALID_P2A, &dcmt_inputs_t::p2a},
+    {"input_p2b", DCMT_INPUT_VALID_P2B, &dcmt_inputs_t::p2b},
+};
 
 struct DcmtState {
     uint8_t mode = 0;
@@ -173,6 +187,41 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
         vals.push_back(make_signal_value(kSigEstop, make_bool_val(s.estop != 0u)));
     if (should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
+
+    // Analog inputs: one GET_INPUTS, sent only when one of its signals is
+    // asked for and the firmware advertises it. Counts are reported raw;
+    // converting them is the consumer's. A pin whose valid bit is clear has
+    // no reading (the firmware sends 0), and a failed query reports every
+    // asked-for input signal with QUALITY_UNKNOWN.
+    if ((device.capability_profile.flags & DCMT_CAP_INPUTS) != 0u) {
+        bool asked = should_include(signal_ids, kSigInputBits);
+        for (const InputPin &pin : kInputPins) {
+            asked = asked || should_include(signal_ids, pin.signal);
+        }
+        if (asked) {
+            dcmt_inputs_t inputs{};
+            crumbs::RawFrame inputs_frame;
+            const bool read =
+                session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_INPUTS, inputs_frame).ok() &&
+                inputs_frame.type_id == DCMT_TYPE_ID && inputs_frame.opcode == DCMT_OP_GET_INPUTS &&
+                inputs_frame.payload.size() <= UINT8_MAX &&
+                dcmt_parse_inputs_payload(inputs_frame.payload.data(),
+                                          static_cast<uint8_t>(inputs_frame.payload.size()), &inputs) == 0;
+            constexpr auto kUnknown = anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN;
+            constexpr auto kOk = anolis::deviceprovider::v1::SignalValue::QUALITY_OK;
+            for (const InputPin &pin : kInputPins) {
+                if (should_include(signal_ids, pin.signal)) {
+                    const bool valid = read && (inputs.valid & pin.valid_bit) != 0u;
+                    vals.push_back(make_signal_value(pin.signal, make_uint64_val(valid ? inputs.*pin.counts : 0u),
+                                                     valid ? kOk : kUnknown));
+                }
+            }
+            if (should_include(signal_ids, kSigInputBits)) {
+                vals.push_back(
+                    make_signal_value(kSigInputBits, make_uint64_val(read ? inputs.bits : 0u), read ? kOk : kUnknown));
+            }
+        }
+    }
 
     return result;
 }

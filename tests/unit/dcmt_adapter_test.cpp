@@ -306,6 +306,56 @@ TEST_F(DcmtAdapterTest, ReadSignals_DefaultSet_IsCuratedSubset) {
     EXPECT_EQ(result.values.at(3).signal_id(), "motor2_brake");
 }
 
+// #217: GET_INPUTS's raw counts, one query when any input signal is asked
+// for on firmware advertising DCMT_CAP_INPUTS. A pin without its valid bit,
+// and every input signal of a failed query, read with QUALITY_UNKNOWN.
+TEST_F(DcmtAdapterTest, ReadSignals_Inputs_RawCountsAndValidity) {
+    using anolis::deviceprovider::v1::SignalValue;
+    script_state_reply(make_open_loop_payload(0, 0, 0x00, 0x00));
+    std::vector<uint8_t> inputs;
+    append_u8(inputs, DCMT_INPUT_VALID_P1A | DCMT_INPUT_VALID_P1B);
+    append_u8(inputs, 10);
+    append_u16_le(inputs, 731);
+    append_u16_le(inputs, 1023);
+    append_u16_le(inputs, 0);
+    append_u16_le(inputs, 0);
+    transport.read_replies[DCMT_OP_GET_INPUTS] = crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, inputs};
+    const auto input_queries = [&] {
+        int n = 0;
+        for (const auto &[address, frame] : transport.sent_frames) {
+            n += frame.opcode == crumbs::kSetReplyOpcode && !frame.payload.empty() &&
+                 frame.payload[0] == DCMT_OP_GET_INPUTS;
+        }
+        return n;
+    };
+    const std::vector<std::string> asked = {"input_p1a", "input_p1b", "input_p2a", "input_adc_bits"};
+
+    EXPECT_TRUE(read_signals(session, device, asked).values.empty());  // not advertised
+    EXPECT_EQ(input_queries(), 0);
+
+    device.capability_profile.flags = DCMT_CAP_INPUTS;
+    ASSERT_TRUE(read_signals(session, device, {"motor1_value"}).ok);
+    EXPECT_EQ(input_queries(), 0) << "no input signal asked for";
+
+    const auto result = read_signals(session, device, asked);
+    ASSERT_TRUE(result.ok) << result.error_message;
+    EXPECT_EQ(input_queries(), 1);
+    ASSERT_EQ(result.values.size(), 4u);
+    EXPECT_EQ(result.values.at(0).value().uint64_value(), 731u);
+    EXPECT_EQ(result.values.at(0).quality(), SignalValue::QUALITY_OK);
+    EXPECT_EQ(result.values.at(1).value().uint64_value(), 1023u);
+    EXPECT_EQ(result.values.at(2).signal_id(), "input_p2a");
+    EXPECT_EQ(result.values.at(2).quality(), SignalValue::QUALITY_UNKNOWN);
+    EXPECT_EQ(result.values.at(3).value().uint64_value(), 10u);
+
+    transport.read_replies.erase(DCMT_OP_GET_INPUTS);
+    const auto failed = read_signals(session, device, asked);
+    ASSERT_TRUE(failed.ok) << failed.error_message;
+    for (const auto &value : failed.values) {
+        EXPECT_EQ(value.quality(), SignalValue::QUALITY_UNKNOWN) << value.signal_id();
+    }
+}
+
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
     // Only 4 bytes, too short for the fixed 20-byte payload.
     transport.read_replies[DCMT_OP_GET_STATE] =

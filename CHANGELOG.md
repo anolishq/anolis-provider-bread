@@ -15,6 +15,14 @@ commit messages only.
 
 ### Added
 
+- DCMT analog inputs (contracts 0.12, #217), on firmware advertising
+  `DCMT_CAP_INPUTS`, which Slice_DCMT builds with an analog port do:
+  `input_p1a`, `input_p1b`, `input_p2a` and `input_p2b`, the raw averaged ADC
+  counts of each encoder-header pin, and `input_adc_bits`, their resolution.
+  The provider converts nothing. One GET_INPUTS serves them all, sent only
+  when one is asked for, so the default read set sends nothing new. A pin not
+  built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
+  does every input signal when the query fails.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
