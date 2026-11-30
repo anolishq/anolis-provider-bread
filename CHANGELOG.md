@@ -21,9 +21,11 @@ commit messages only.
   provider accepts only DCMT firmware built against contracts 0.13 or
   later, and refuses earlier firmware as `IncompatibleModuleMajor`, reported
   missing. The provider then sends a refused board nothing: no safe outputs,
-  no watchdog arming and none of the runtime's calls, so a board left running
-  keeps doing what it was doing. Flash the DCMT firmware before deploying
-  this release. RLHT's module major stays 1. Under major 3,
+  no watchdog arming and none of the runtime's calls, after the startup
+  probe. A board left running keeps doing what it was doing until its command
+  watchdog, if armed, trips: within `command_watchdog_ms` of the provider's
+  last read, on a board an earlier provider armed. Flash the DCMT firmware
+  before deploying this release. RLHT's module major stays 1. Under major 3,
   `set_speed_pid_x1000`'s gains mean PWM per RPM of speed error (`kp`) and
   PWM per RPM-second (`ki`), and `kd` is ignored; the payload is unchanged.
   Nothing else the provider sends or reads changes. CRUMBS 0.16.2 and
