@@ -371,6 +371,24 @@ TEST(BreadInventoryTest, ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps) {
     }
 }
 
+// #217: the input signals only on DCMT firmware advertising DCMT_CAP_INPUTS.
+TEST(BreadInventoryTest, DcmtInputSignalsOfferedOnlyWithTheInputsCap) {
+    const auto signals_of = [](const InventoryDevice &device) {
+        std::vector<std::string> ids;
+        for (const auto &signal : device.capabilities.signals()) {
+            if (signal.signal_id().starts_with("input_")) {
+                ids.push_back(signal.signal_id());
+            }
+        }
+        return ids;
+    };
+    const InventoryDevice without = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS);
+    EXPECT_TRUE(signals_of(without).empty());
+    const InventoryDevice with = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_INPUTS);
+    EXPECT_EQ(signals_of(with),
+              (std::vector<std::string>{"input_p1a", "input_p1b", "input_p2a", "input_p2b", "input_adc_bits"}));
+}
+
 // #217: clear_faults and the faults signal only where the firmware
 // advertises latched faults (contracts 0.11).
 TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
