@@ -402,6 +402,19 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);
     add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
+    // Analog inputs (contracts 0.12, #217): raw counts, converted by whoever
+    // reads them. A pin not built as analog reads with QUALITY_UNKNOWN.
+    if ((flags & DCMT_CAP_INPUTS) != 0u) {
+        for (const char *pin : {"p1a", "p1b", "p2a", "p2b"}) {
+            add_signal(caps, std::string("input_") + pin,
+                       std::format("Port {} pin {} averaged ADC counts, raw: a fraction counts / 2^input_adc_bits of "
+                                   "the ADC reference, the board's supply rail. QUALITY_UNKNOWN when the pin is not an "
+                                   "analog input or has no reading yet.",
+                                   pin[1], pin[2]),
+                       VT_UINT64);
+        }
+        add_signal(caps, "input_adc_bits", "The ADC resolution the input counts are in, in bits.", VT_UINT64);
+    }
     if ((flags & DCMT_CAP_FAULTS) != 0u) {
         add_signal(caps, "faults", kFaultsSignalDescription, VT_UINT64);
     }

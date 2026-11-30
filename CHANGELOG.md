@@ -20,6 +20,19 @@ commit messages only.
   gains x1000 (0 to 65.535), beside `set_pid_x10`, which still sends the
   6-byte x10 form. Older firmware would read the wide form's first 6 bytes
   as x10 gains, so the function is offered only where advertised.
+- DCMT analog inputs (contracts 0.12, #217), on firmware advertising
+  `DCMT_CAP_INPUTS`, which Slice_DCMT builds with an analog port do:
+  `input_p1a`, `input_p1b`, `input_p2a` and `input_p2b`, the raw averaged ADC
+  counts of each encoder-header pin, and `input_adc_bits`, their resolution.
+  The provider converts nothing. One GET_INPUTS serves them all, sent when one
+  is asked for; anolis polls every signal by id, so under anolis that is one
+  more query per poll on a board advertising the capability. A pin not
+  built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
+  does every input signal when the query fails; GET_INPUTS is a side query,
+  so its failure arms no recovery. anolis counts `UNKNOWN` as
+  stale, so on a board with one analog port, list the other port's two input
+  signals in the machine's `health.excluded_signals`, or its health reads
+  `STALE`.
 - Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
   or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
   the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS
