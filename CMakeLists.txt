@@ -87,8 +87,8 @@ if(DEFINED CRUMBS_DIR AND NOT CRUMBS_DIR STREQUAL "")
 else()
     FetchContent_Declare(
         crumbs
-        URL https://github.com/feastorg/CRUMBS/releases/download/v0.16.0/crumbs-0.16.0-source.tar.gz
-        URL_HASH SHA256=b32812c84b41a81f16001c864255770cb365b40daa5ba7f187843a250eab7fb5
+        URL https://github.com/feastorg/CRUMBS/releases/download/v0.17.0/crumbs-0.17.0-source.tar.gz
+        URL_HASH SHA256=46111b8c466d0b476be1519fa3eff462ec06791b08f0ab6fdf57eac6ae41a701
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     )
     set(CRUMBS_ENABLE_LINUX_HAL OFF CACHE BOOL "" FORCE)
@@ -109,8 +109,8 @@ if(DEFINED BREAD_CONTRACTS_DIR AND NOT BREAD_CONTRACTS_DIR STREQUAL "")
 else()
     FetchContent_Declare(
         bread_crumbs_contracts
-        URL https://github.com/feastorg/bread-crumbs-contracts/releases/download/v0.9.0/bread-crumbs-contracts-0.9.0-source.tar.gz
-        URL_HASH SHA256=4d56063a13d12f1dea0d86ac70b4b9bf256e62e6dc6675864db3cbde100a3044
+        URL https://github.com/feastorg/bread-crumbs-contracts/releases/download/v0.13.0/bread-crumbs-contracts-0.13.0-source.tar.gz
+        URL_HASH SHA256=47480552e72d9a1d3f477dbd7ca2e7182b211fd1c0ffdcb434067fe74a5a4565
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     )
     FetchContent_MakeAvailable(bread_crumbs_contracts)

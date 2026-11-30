@@ -21,7 +21,7 @@ namespace {
 // ---------------------------------------------------------------------------
 // DCMT GET_STATE fixed payload layout is owned by bread-crumbs-contracts:
 //   [mode][m1_pwm][m2_pwm][sp1][sp2][pos1][pos2][spd1][spd2][brakes][estop]
-//   [estop_count]  (20 bytes, module major 2)
+//   [estop_count]  (20 bytes, module major 2 and later)
 //
 // The provider keeps the stable ADPP signal surface:
 //   open-loop:       target/value = PWM output
@@ -274,7 +274,8 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
                 return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,
                         "PID gain values must be in [0, 65535]"};
             }
-            // Module major 2 carries u16 gains x1000 and a loop selector.
+            // From module major 2: u16 gains x1000 and a loop selector. Major 3
+            // reads the speed loop's in PWM per RPM (kp) and PWM per RPM-second (ki).
             dcmt_set_pid_t pid{};
             pid.loop = function_id == 5 ? DCMT_PID_LOOP_POSITION : DCMT_PID_LOOP_SPEED;
             pid.kp1_x1000 = static_cast<uint16_t>(kp1);

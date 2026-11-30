@@ -253,8 +253,9 @@ constexpr const char *kDcmtPositionPidDescription =
     "Set the DCMT position-loop PID gains, encoded x1000: gain = value / 1000, 0 to 65.535. The speed loop "
     "keeps its gains; tune it with set_speed_pid_x1000 where offered.";
 constexpr const char *kDcmtSpeedPidDescription =
-    "Set the DCMT speed-loop PID gains, encoded x1000: gain = value / 1000, 0 to 65.535. The position loop "
-    "keeps its gains.";
+    "Set the DCMT speed-loop gains, encoded x1000: gain = value / 1000, 0 to 65.535. The speed loop sets PWM "
+    "as feedforward plus a PI trim: kp is PWM per RPM of speed error, ki PWM per RPM-second, and kd is "
+    "accepted and ignored (DCMT module major 3). The position loop keeps its gains.";
 
 void add_dcmt_pid_function(CapabilitySet &caps, uint32_t function_id, const std::string &name,
                            const std::string &description) {
