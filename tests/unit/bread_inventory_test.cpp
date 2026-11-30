@@ -371,6 +371,41 @@ TEST(BreadInventoryTest, ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps) {
     }
 }
 
+// #217: clear_faults and the faults signal only where the firmware
+// advertises latched faults (contracts 0.11).
+TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
+    const struct {
+        DeviceType type;
+        uint32_t base;
+        uint32_t faults;
+    } cases[] = {
+        {DeviceType::Rlht, RLHT_CAP_BASELINE_FLAGS, RLHT_CAP_FAULTS},
+        {DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS, DCMT_CAP_FAULTS},
+    };
+    const auto has_signal = [](const InventoryDevice &device, const std::string &id) {
+        for (const auto &signal : device.capabilities.signals()) {
+            if (signal.signal_id() == id) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const auto &c : cases) {
+        SCOPED_TRACE(to_string(c.type));
+        const InventoryDevice with = queried_device(c.type, c.base | c.faults);
+        const auto *fn = find_function(with, "clear_faults");
+        ASSERT_NE(fn, nullptr);
+        EXPECT_EQ(fn->function_id(), 8u);
+        EXPECT_EQ(fn->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
+        EXPECT_EQ(fn->args_size(), 0);
+        EXPECT_TRUE(has_signal(with, "faults"));
+
+        const InventoryDevice without = queried_device(c.type, c.base);
+        EXPECT_EQ(find_function(without, "clear_faults"), nullptr);
+        EXPECT_FALSE(has_signal(without, "faults"));
+    }
+}
+
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
     const uint32_t base = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_PID_TUNING;
 

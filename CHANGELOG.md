@@ -15,6 +15,16 @@ commit messages only.
 
 ### Added
 
+- Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
+  or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
+  the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), queried only when
+  the signal is asked for, so the default read set sends nothing new; a failed
+  query reports it with `QUALITY_UNKNOWN`. `clear_faults` (function 8 on both
+  families, `CATEGORY_CONFIG`, no arguments) sends CLEAR_FAULTS, an
+  operator's acknowledgement like `clear_watchdog_trip`. A command refused
+  with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
+  DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
+  do.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,

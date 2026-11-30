@@ -11,6 +11,7 @@
 #include "devices/common/inventory.hpp"
 
 extern "C" {
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/rlht_ops.h>
 }
@@ -765,4 +766,24 @@ TEST_F(RlhtAdapterTest, Call_ClearWatchdogTrip_SendsEmptyClearFrame) {
 }
 
 }  // namespace
+
+// #217: as on DCMT, the faults signal is RLHT's GET_FAULTS bits, on firmware
+// advertising RLHT_CAP_FAULTS, and clear_faults (8) sends an empty clear.
+TEST_F(RlhtAdapterTest, ReadSignals_FaultsAndBuildFrame_ClearFaults) {
+    script_state_reply(make_state_payload(RLHT_MODE_OPEN_LOOP, 0, 250, 250, 0, 0, 0, 0, 1000, 1000, 0x09));
+    transport.read_replies[BREAD_OP_GET_FAULTS] =
+        crumbs::RawFrame{RLHT_TYPE_ID, BREAD_OP_GET_FAULTS, {RLHT_FAULT_H1_OVERTEMP | RLHT_FAULT_H2_SENSOR}};
+    device.capability_profile.flags = RLHT_CAP_FAULTS;
+
+    const auto result = read_signals(session, device, {"faults"});
+    ASSERT_TRUE(result.ok) << result.error_message;
+    ASSERT_EQ(result.values.size(), 1u);
+    EXPECT_EQ(result.values.at(0).value().uint64_value(), RLHT_FAULT_H1_OVERTEMP | RLHT_FAULT_H2_SENSOR);
+
+    crumbs::RawFrame frame;
+    ASSERT_TRUE(build_frame(8, {}, frame).ok);
+    EXPECT_EQ(frame.opcode, BREAD_OP_CLEAR_FAULTS);
+    EXPECT_TRUE(frame.payload.empty());
+}
+
 }  // namespace anolis_provider_bread::rlht
