@@ -307,19 +307,21 @@ TEST_F(DcmtAdapterTest, ReadSignals_DefaultSet_IsCuratedSubset) {
 }
 
 // #217: GET_INPUTS's raw counts, one query when any input signal is asked
-// for on firmware advertising DCMT_CAP_INPUTS. A pin without its valid bit,
-// and every input signal of a failed query, read with QUALITY_UNKNOWN.
+// for on firmware advertising DCMT_CAP_INPUTS. A pin without its valid bit
+// reads 0 with QUALITY_UNKNOWN whatever the reply carries, and so does every
+// asked-for input signal when the query fails or the reply is not GET_INPUTS.
 TEST_F(DcmtAdapterTest, ReadSignals_Inputs_RawCountsAndValidity) {
     using anolis::deviceprovider::v1::SignalValue;
     script_state_reply(make_open_loop_payload(0, 0, 0x00, 0x00));
     std::vector<uint8_t> inputs;
-    append_u8(inputs, DCMT_INPUT_VALID_P1A | DCMT_INPUT_VALID_P1B);
+    append_u8(inputs, DCMT_INPUT_VALID_P1A | DCMT_INPUT_VALID_P1B | DCMT_INPUT_VALID_P2B);
     append_u8(inputs, 10);
-    append_u16_le(inputs, 731);
-    append_u16_le(inputs, 1023);
-    append_u16_le(inputs, 0);
-    append_u16_le(inputs, 0);
-    transport.read_replies[DCMT_OP_GET_INPUTS] = crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, inputs};
+    append_u16_le(inputs, 731);   // p1a
+    append_u16_le(inputs, 1023);  // p1b
+    append_u16_le(inputs, 77);    // p2a: not valid, so not reported
+    append_u16_le(inputs, 512);   // p2b
+    const crumbs::RawFrame reply{DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, inputs};
+    transport.read_replies[DCMT_OP_GET_INPUTS] = reply;
     const auto input_queries = [&] {
         int n = 0;
         for (const auto &[address, frame] : transport.sent_frames) {
@@ -328,7 +330,7 @@ TEST_F(DcmtAdapterTest, ReadSignals_Inputs_RawCountsAndValidity) {
         }
         return n;
     };
-    const std::vector<std::string> asked = {"input_p1a", "input_p1b", "input_p2a", "input_adc_bits"};
+    const std::vector<std::string> asked = {"input_p1a", "input_p1b", "input_p2a", "input_p2b", "input_adc_bits"};
 
     EXPECT_TRUE(read_signals(session, device, asked).values.empty());  // not advertised
     EXPECT_EQ(input_queries(), 0);
@@ -340,17 +342,72 @@ TEST_F(DcmtAdapterTest, ReadSignals_Inputs_RawCountsAndValidity) {
     const auto result = read_signals(session, device, asked);
     ASSERT_TRUE(result.ok) << result.error_message;
     EXPECT_EQ(input_queries(), 1);
-    ASSERT_EQ(result.values.size(), 4u);
-    EXPECT_EQ(result.values.at(0).value().uint64_value(), 731u);
-    EXPECT_EQ(result.values.at(0).quality(), SignalValue::QUALITY_OK);
-    EXPECT_EQ(result.values.at(1).value().uint64_value(), 1023u);
-    EXPECT_EQ(result.values.at(2).signal_id(), "input_p2a");
-    EXPECT_EQ(result.values.at(2).quality(), SignalValue::QUALITY_UNKNOWN);
-    EXPECT_EQ(result.values.at(3).value().uint64_value(), 10u);
+    ASSERT_EQ(result.values.size(), 5u);
+    const struct {
+        const char *id;
+        uint64_t value;
+        SignalValue::Quality quality;
+    } expected[] = {{"input_p1a", 731u, SignalValue::QUALITY_OK},
+                    {"input_p1b", 1023u, SignalValue::QUALITY_OK},
+                    {"input_p2a", 0u, SignalValue::QUALITY_UNKNOWN},
+                    {"input_p2b", 512u, SignalValue::QUALITY_OK},
+                    {"input_adc_bits", 10u, SignalValue::QUALITY_OK}};
+    for (std::size_t i = 0; i < 5; ++i) {
+        SCOPED_TRACE(expected[i].id);
+        EXPECT_EQ(result.values.at(i).signal_id(), expected[i].id);
+        EXPECT_EQ(result.values.at(i).value().uint64_value(), expected[i].value);
+        EXPECT_EQ(result.values.at(i).quality(), expected[i].quality);
+    }
 
+    // One pin alone is enough to query.
+    const auto alone = read_signals(session, device, {"input_p1b"});
+    ASSERT_EQ(alone.values.size(), 1u);
+    EXPECT_EQ(alone.values.at(0).value().uint64_value(), 1023u);
+    EXPECT_EQ(input_queries(), 2);
+
+    // The other pattern: p1b and p2a valid, p1a and p2b not, each pin's own
+    // count, so no pin reads another's bit or count.
+    std::vector<uint8_t> flipped;
+    append_u8(flipped, DCMT_INPUT_VALID_P1B | DCMT_INPUT_VALID_P2A);
+    append_u8(flipped, 10);
+    append_u16_le(flipped, 11);   // p1a: not valid
+    append_u16_le(flipped, 222);  // p1b
+    append_u16_le(flipped, 333);  // p2a
+    append_u16_le(flipped, 44);   // p2b: not valid
+    transport.read_replies[DCMT_OP_GET_INPUTS] = crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, flipped};
+    const auto other = read_signals(session, device, asked);
+    ASSERT_EQ(other.values.size(), 5u);
+    const struct {
+        uint64_t value;
+        SignalValue::Quality quality;
+    } flipped_expected[] = {{0u, SignalValue::QUALITY_UNKNOWN},
+                            {222u, SignalValue::QUALITY_OK},
+                            {333u, SignalValue::QUALITY_OK},
+                            {0u, SignalValue::QUALITY_UNKNOWN},
+                            {10u, SignalValue::QUALITY_OK}};
+    for (std::size_t i = 0; i < 5; ++i) {
+        SCOPED_TRACE(other.values.at(i).signal_id());
+        EXPECT_EQ(other.values.at(i).value().uint64_value(), flipped_expected[i].value);
+        EXPECT_EQ(other.values.at(i).quality(), flipped_expected[i].quality);
+    }
+
+    for (const auto &[why, bad] : std::initializer_list<std::pair<const char *, crumbs::RawFrame>>{
+             {"another opcode", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_STATE, inputs}},
+             {"too short", crumbs::RawFrame{DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, {0x0F, 10}}}}) {
+        SCOPED_TRACE(why);
+        transport.read_replies[DCMT_OP_GET_INPUTS] = bad;
+        const auto unread = read_signals(session, device, asked);
+        ASSERT_TRUE(unread.ok) << unread.error_message;
+        ASSERT_EQ(unread.values.size(), 5u);
+        for (const auto &value : unread.values) {
+            EXPECT_EQ(value.quality(), SignalValue::QUALITY_UNKNOWN) << value.signal_id();
+            EXPECT_EQ(value.value().uint64_value(), 0u) << value.signal_id();
+        }
+    }
     transport.read_replies.erase(DCMT_OP_GET_INPUTS);
     const auto failed = read_signals(session, device, asked);
     ASSERT_TRUE(failed.ok) << failed.error_message;
+    ASSERT_EQ(failed.values.size(), 5u);
     for (const auto &value : failed.values) {
         EXPECT_EQ(value.quality(), SignalValue::QUALITY_UNKNOWN) << value.signal_id();
     }

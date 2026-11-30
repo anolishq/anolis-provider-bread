@@ -23,7 +23,10 @@ commit messages only.
   is asked for; anolis polls every signal by id, so under anolis that is one
   more query per poll on a board advertising the capability. A pin not
   built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
-  does every input signal when the query fails.
+  does every input signal when the query fails. anolis counts `UNKNOWN` as
+  stale, so on a board with one analog port, list the other port's two input
+  signals in the machine's `health.excluded_signals`, or its health reads
+  `STALE`.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,

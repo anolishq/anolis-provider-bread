@@ -351,8 +351,9 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     if ((flags & DCMT_CAP_INPUTS) != 0u) {
         for (const char *pin : {"p1a", "p1b", "p2a", "p2b"}) {
             add_signal(caps, std::string("input_") + pin,
-                       std::format("Port {} pin {} averaged ADC counts, raw (V = counts * 5 V / 2^input_adc_bits); "
-                                   "QUALITY_UNKNOWN when the pin is not an analog input or has no reading yet.",
+                       std::format("Port {} pin {} averaged ADC counts, raw: a fraction counts / 2^input_adc_bits of "
+                                   "the ADC reference, the board's supply rail. QUALITY_UNKNOWN when the pin is not an "
+                                   "analog input or has no reading yet.",
                                    pin[1], pin[2]),
                        VT_UINT64);
         }

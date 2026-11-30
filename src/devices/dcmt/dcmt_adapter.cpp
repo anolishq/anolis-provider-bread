@@ -201,12 +201,15 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
         if (asked) {
             dcmt_inputs_t inputs{};
             crumbs::RawFrame inputs_frame;
-            const bool read =
-                session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_INPUTS, inputs_frame).ok() &&
-                inputs_frame.type_id == DCMT_TYPE_ID && inputs_frame.opcode == DCMT_OP_GET_INPUTS &&
-                inputs_frame.payload.size() <= UINT8_MAX &&
-                dcmt_parse_inputs_payload(inputs_frame.payload.data(),
-                                          static_cast<uint8_t>(inputs_frame.payload.size()), &inputs) == 0;
+            bool read = session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_INPUTS, inputs_frame).ok();
+            if (read && (inputs_frame.type_id != DCMT_TYPE_ID || inputs_frame.opcode != DCMT_OP_GET_INPUTS ||
+                         inputs_frame.payload.size() > UINT8_MAX ||
+                         dcmt_parse_inputs_payload(inputs_frame.payload.data(),
+                                                   static_cast<uint8_t>(inputs_frame.payload.size()), &inputs) != 0)) {
+                // A reply that is not a GET_INPUTS, counted as GET_STATE's are.
+                session.record_rejection(static_cast<uint8_t>(device.address));
+                read = false;
+            }
             constexpr auto kUnknown = anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN;
             constexpr auto kOk = anolis::deviceprovider::v1::SignalValue::QUALITY_OK;
             for (const InputPin &pin : kInputPins) {
