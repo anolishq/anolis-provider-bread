@@ -6,7 +6,12 @@
  * provider.
  */
 
+#include <chrono>
+#include <format>
+#include <map>
+#include <mutex>
 #include <string>
+#include <tuple>
 
 #include "devices/common/faults.hpp"
 #include "devices/common/set_confirm.hpp"
@@ -22,8 +27,9 @@ namespace {
 
 // ---------------------------------------------------------------------------
 // DCMT GET_STATE fixed payload layout is owned by bread-crumbs-contracts:
-//   [mode][m1_pwm][m2_pwm][sp1][sp2][pos1][pos2][spd1][spd2][brakes][estop]
-//   [estop_count]  (20 bytes, module major 2 and later)
+//   [mode][flags][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32][spd1][spd2]
+//   [estop_count]  (19 bytes, module major 4). The setpoints are in
+//   GET_SETPOINTS, read only for a closed-loop target (see SetpointsCache).
 //
 // The provider keeps the stable ADPP signal surface:
 //   open-loop:       target/value = PWM output
@@ -40,23 +46,33 @@ constexpr const char *kSigMotor1Brake = "motor1_brake";
 constexpr const char *kSigMotor2Brake = "motor2_brake";
 constexpr const char *kSigEstop = "estop";
 constexpr const char *kSigEstopCount = "estop_count";
-// Encoder counts in every mode, so an open-loop motor can be watched for a
-// jam: position not moving under PWM (#217).
 constexpr const char *kSigMotor1Pos = "motor1_position";
 constexpr const char *kSigMotor2Pos = "motor2_position";
+// GET_INPUTS (DCMT_CAP_INPUTS, contracts 0.12): raw averaged ADC counts of
+// the encoder-header pins built as analog inputs, and the ADC resolution.
+constexpr const char *kSigInputBits = "input_adc_bits";
+struct InputPin {
+    const char *signal;
+    uint8_t valid_bit;
+    uint16_t dcmt_inputs_t::*counts;
+};
+constexpr InputPin kInputPins[] = {
+    {"input_p1a", DCMT_INPUT_VALID_P1A, &dcmt_inputs_t::p1a},
+    {"input_p1b", DCMT_INPUT_VALID_P1B, &dcmt_inputs_t::p1b},
+    {"input_p2a", DCMT_INPUT_VALID_P2A, &dcmt_inputs_t::p2a},
+    {"input_p2b", DCMT_INPUT_VALID_P2B, &dcmt_inputs_t::p2b},
+};
 
 struct DcmtState {
     uint8_t mode = 0;
-    int16_t target1 = 0;
-    int16_t target2 = 0;
-    int16_t value1 = 0;
-    int16_t value2 = 0;
-    uint8_t brakes = 0;
-    uint8_t estop = 0;
+    uint8_t flags = 0;
+    int64_t pwm1 = 0;
+    int64_t pwm2 = 0;
+    int64_t value1 = 0;
+    int64_t value2 = 0;
     uint8_t estop_count = 0;
-    // Encoder positions, populated in every mode (dcmt_ops.h).
-    int16_t position1 = 0;
-    int16_t position2 = 0;
+    int64_t position1 = 0;
+    int64_t position2 = 0;
 };
 
 bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
@@ -69,32 +85,24 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
     }
 
     out.mode = raw.mode;
-    out.brakes = raw.brakes;
-    out.estop = raw.estop;
+    out.flags = raw.flags;
+    out.pwm1 = raw.m1_pwm;
+    out.pwm2 = raw.m2_pwm;
     out.estop_count = raw.estop_count;
     out.position1 = raw.pos1;
     out.position2 = raw.pos2;
 
     switch (raw.mode) {
         case DCMT_MODE_OPEN_LOOP:
-            out.target1 = raw.m1_pwm;
-            out.target2 = raw.m2_pwm;
             out.value1 = raw.m1_pwm;
             out.value2 = raw.m2_pwm;
             break;
         case DCMT_MODE_CLOSED_POSITION:
-            if (!BREAD_IS_VALID_I16(raw.sp1) || !BREAD_IS_VALID_I16(raw.sp2)) return false;
-            out.target1 = raw.sp1;
-            out.target2 = raw.sp2;
             out.value1 = raw.pos1;
             out.value2 = raw.pos2;
             break;
         case DCMT_MODE_CLOSED_SPEED:
-            if (!BREAD_IS_VALID_I16(raw.sp1) || !BREAD_IS_VALID_I16(raw.sp2) || !BREAD_IS_VALID_I16(raw.spd1) ||
-                !BREAD_IS_VALID_I16(raw.spd2))
-                return false;
-            out.target1 = raw.sp1;
-            out.target2 = raw.sp2;
+            if (!BREAD_IS_VALID_I16(raw.spd1) || !BREAD_IS_VALID_I16(raw.spd2)) return false;
             out.value1 = raw.spd1;
             out.value2 = raw.spd2;
             break;
@@ -102,6 +110,69 @@ bool parse_state(const std::vector<uint8_t> &payload, DcmtState &out) {
             return false;
     }
 
+    return true;
+}
+
+// GET_SETPOINTS, cached per address. The contracts ask for it after a
+// command or a change in GET_STATE's mode or flags, not at the GET_STATE
+// rate. The firmware moves the position setpoints itself while a hold keeps
+// a brake on, every pass and with the flags unchanged, so a reply is reused
+// only while the flags are clear (no brake, e-stop or fault), the mode
+// matches, no I/O on the address has failed since (a reboot resets the
+// setpoints) and it is under kSetpointsMaxAge old; a successful call drops it.
+// The age bound also covers setpoints written from the firmware's serial
+// console, which bread cannot see.
+constexpr auto kSetpointsMaxAge = std::chrono::seconds(10);
+
+struct CachedSetpoints {
+    uint8_t mode = 0;
+    uint8_t flags = 0;
+    uint64_t failed = 0;
+    std::chrono::steady_clock::time_point read_at;
+    dcmt_setpoints_t setpoints{};
+};
+
+std::mutex g_setpoints_mutex;
+std::map<uint8_t, CachedSetpoints> g_setpoints;
+
+void drop_setpoints(uint8_t address) {
+    const std::lock_guard<std::mutex> lock(g_setpoints_mutex);
+    g_setpoints.erase(address);
+}
+
+// The stored setpoints for a closed-loop state, from the cache or one
+// GET_SETPOINTS side query: a failure is that read's, not the device's (#265).
+bool read_setpoints(crumbs::Session &session, uint8_t address, const DcmtState &state, dcmt_setpoints_t &out) {
+    const uint64_t failed = session.stats_for(address).failed;
+    const auto now = std::chrono::steady_clock::now();
+    {
+        const std::lock_guard<std::mutex> lock(g_setpoints_mutex);
+        const auto it = g_setpoints.find(address);
+        if (it != g_setpoints.end() && state.flags == 0u && it->second.mode == state.mode &&
+            it->second.flags == state.flags && it->second.failed == failed &&
+            now - it->second.read_at < kSetpointsMaxAge) {
+            out = it->second.setpoints;
+            return true;
+        }
+    }
+    crumbs::RawFrame frame;
+    dcmt_setpoints_t setpoints{};
+    if (!session.query_read_side(address, DCMT_OP_GET_SETPOINTS, frame).ok()) {
+        drop_setpoints(address);
+        return false;
+    }
+    if (frame.type_id != DCMT_TYPE_ID || frame.opcode != DCMT_OP_GET_SETPOINTS || frame.payload.size() > UINT8_MAX ||
+        dcmt_parse_setpoints_payload(frame.payload.data(), static_cast<uint8_t>(frame.payload.size()), &setpoints) !=
+            0) {
+        session.record_rejection(address);
+        drop_setpoints(address);
+        return false;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(g_setpoints_mutex);
+        g_setpoints[address] = CachedSetpoints{state.mode, state.flags, failed, now, setpoints};
+    }
+    out = setpoints;
     return true;
 }
 
@@ -168,27 +239,86 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
 
     if (should_include(signal_ids, kSigMode))
         vals.push_back(make_signal_value(kSigMode, make_string_val(mode_to_string(s.mode))));
-    if (should_include(signal_ids, kSigMotor1Tgt))
-        vals.push_back(make_signal_value(kSigMotor1Tgt, make_int64_val(s.target1)));
-    if (should_include(signal_ids, kSigMotor2Tgt))
-        vals.push_back(make_signal_value(kSigMotor2Tgt, make_int64_val(s.target2)));
+    const bool want_t1 = should_include(signal_ids, kSigMotor1Tgt);
+    const bool want_t2 = should_include(signal_ids, kSigMotor2Tgt);
+    if (want_t1 || want_t2) {
+        // Open loop: the target is the PWM. Closed loop: the loop's stored
+        // setpoint, from GET_SETPOINTS; QUALITY_UNKNOWN when it can't be read.
+        int64_t t1 = s.pwm1, t2 = s.pwm2;
+        bool known = true;
+        if (s.mode != DCMT_MODE_OPEN_LOOP) {
+            dcmt_setpoints_t sp{};
+            known = read_setpoints(session, static_cast<uint8_t>(device.address), s, sp);
+            const bool position = s.mode == DCMT_MODE_CLOSED_POSITION;
+            t1 = known ? (position ? int64_t{sp.pos_sp1} : int64_t{sp.spd_sp1}) : 0;
+            t2 = known ? (position ? int64_t{sp.pos_sp2} : int64_t{sp.spd_sp2}) : 0;
+        }
+        const auto quality = known ? anolis::deviceprovider::v1::SignalValue::QUALITY_OK
+                                   : anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN;
+        if (want_t1) vals.push_back(make_signal_value(kSigMotor1Tgt, make_int64_val(t1), quality));
+        if (want_t2) vals.push_back(make_signal_value(kSigMotor2Tgt, make_int64_val(t2), quality));
+    }
     if (should_include(signal_ids, kSigMotor1Val))
         vals.push_back(make_signal_value(kSigMotor1Val, make_int64_val(s.value1)));
     if (should_include(signal_ids, kSigMotor2Val))
         vals.push_back(make_signal_value(kSigMotor2Val, make_int64_val(s.value2)));
     if (should_include(signal_ids, kSigMotor1Brake))
-        vals.push_back(make_signal_value(kSigMotor1Brake, make_bool_val((s.brakes & 0x01u) != 0u)));
+        vals.push_back(make_signal_value(kSigMotor1Brake, make_bool_val((s.flags & DCMT_FLAG_BRAKE1) != 0u)));
     if (should_include(signal_ids, kSigMotor2Brake))
-        vals.push_back(make_signal_value(kSigMotor2Brake, make_bool_val((s.brakes & 0x02u) != 0u)));
+        vals.push_back(make_signal_value(kSigMotor2Brake, make_bool_val((s.flags & DCMT_FLAG_BRAKE2) != 0u)));
     if (should_include(signal_ids, kSigEstop))
-        vals.push_back(make_signal_value(kSigEstop, make_bool_val(s.estop != 0u)));
+        vals.push_back(make_signal_value(kSigEstop, make_bool_val((s.flags & DCMT_FLAG_ESTOP) != 0u)));
     if (should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
-    if ((device.capability_profile.flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u && device.encoders) {
-        if (should_include(signal_ids, kSigMotor1Pos))
-            vals.push_back(make_signal_value(kSigMotor1Pos, make_int64_val(s.position1)));
-        if (should_include(signal_ids, kSigMotor2Pos))
-            vals.push_back(make_signal_value(kSigMotor2Pos, make_int64_val(s.position2)));
+    // Each encoder count, in every mode, where the firmware builds that motor's
+    // header as an encoder and the device is configured with encoders: in open
+    // loop motorN_value is the PWM, so this is how a host sees a jam.
+    for (const auto &[bit, id, position] : {std::tuple{DCMT_CAP_ENCODER_M1, kSigMotor1Pos, s.position1},
+                                            std::tuple{DCMT_CAP_ENCODER_M2, kSigMotor2Pos, s.position2}}) {
+        if (device.encoders && (device.capability_profile.flags & bit) != 0u && should_include(signal_ids, id)) {
+            vals.push_back(make_signal_value(id, make_int64_val(position)));
+        }
+    }
+
+    // Analog inputs: one GET_INPUTS, sent only when one of its signals is
+    // asked for and the firmware advertises it. Counts are reported raw;
+    // converting them is the consumer's. A pin whose valid bit is clear has
+    // no reading (the firmware sends 0), and a failed query reports every
+    // asked-for input signal with QUALITY_UNKNOWN.
+    if ((device.capability_profile.flags & DCMT_CAP_INPUTS) != 0u) {
+        bool asked = should_include(signal_ids, kSigInputBits);
+        for (const InputPin &pin : kInputPins) {
+            asked = asked || should_include(signal_ids, pin.signal);
+        }
+        if (asked) {
+            dcmt_inputs_t inputs{};
+            crumbs::RawFrame inputs_frame;
+            // A side query: it follows the device's GET_STATE in the same read,
+            // so its failure arms no recovery (#265).
+            bool read =
+                session.query_read_side(static_cast<uint8_t>(device.address), DCMT_OP_GET_INPUTS, inputs_frame).ok();
+            if (read && (inputs_frame.type_id != DCMT_TYPE_ID || inputs_frame.opcode != DCMT_OP_GET_INPUTS ||
+                         inputs_frame.payload.size() > UINT8_MAX ||
+                         dcmt_parse_inputs_payload(inputs_frame.payload.data(),
+                                                   static_cast<uint8_t>(inputs_frame.payload.size()), &inputs) != 0)) {
+                // A reply that is not a GET_INPUTS, counted as GET_STATE's are.
+                session.record_rejection(static_cast<uint8_t>(device.address));
+                read = false;
+            }
+            constexpr auto kUnknown = anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN;
+            constexpr auto kOk = anolis::deviceprovider::v1::SignalValue::QUALITY_OK;
+            for (const InputPin &pin : kInputPins) {
+                if (should_include(signal_ids, pin.signal)) {
+                    const bool valid = read && (inputs.valid & pin.valid_bit) != 0u;
+                    vals.push_back(make_signal_value(pin.signal, make_uint64_val(valid ? inputs.*pin.counts : 0u),
+                                                     valid ? kOk : kUnknown));
+                }
+            }
+            if (should_include(signal_ids, kSigInputBits)) {
+                vals.push_back(
+                    make_signal_value(kSigInputBits, make_uint64_val(read ? inputs.bits : 0u), read ? kOk : kUnknown));
+            }
+        }
     }
 
     // Latched faults: a second query, only when asked for (faults.hpp).
@@ -261,6 +391,14 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
             break;
         }
         case 4: {  // set_setpoint
+            // One 9-byte SET_SETPOINT from module major 4: [loop][target1:i32]
+            // [target2:i32], writing that loop's setpoints only. `loop` is
+            // required: no default can be right in both closed-loop modes.
+            std::string loop;
+            if (!get_arg_string(args, "loop", loop) || (loop != "position" && loop != "speed")) {
+                return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                        "missing or invalid arg: loop ('position' or 'speed')"};
+            }
             int64_t t1 = 0, t2 = 0;
             if (!get_arg_int64(args, "motor1_target", t1)) {
                 return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
@@ -270,25 +408,21 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
                 return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
                         "missing or invalid arg: motor2_target (int64)"};
             }
-            if (t1 < INT16_MIN || t1 > INT16_MAX || t2 < INT16_MIN || t2 > INT16_MAX) {
+            const bool position = loop == "position";
+            const int64_t max = position ? DCMT_POSITION_TARGET_MAX : DCMT_SPEED_TARGET_MAX;
+            if (t1 < -max || t1 > max || t2 < -max || t2 > max) {
                 return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,
-                        "motor target values must be in [-32768, 32767]"};
+                        std::format("{} targets must be in [-{}, {}]", loop, max, max)};
             }
+            dcmt_set_setpoint_t setpoint{};
+            setpoint.loop = position ? DCMT_PID_LOOP_POSITION : DCMT_PID_LOOP_SPEED;
+            setpoint.target1 = static_cast<int32_t>(t1);
+            setpoint.target2 = static_cast<int32_t>(t2);
+            crumbs_message_t msg;
+            crumbs_msg_init(&msg, DCMT_TYPE_ID, DCMT_OP_SET_SETPOINT);
+            (void)dcmt_set_setpoint_pack(&msg, &setpoint);
             frame.opcode = DCMT_OP_SET_SETPOINT;
-            // `loop`, offered only with DCMT_CAP_SETPOINT_LOOP, selects the
-            // 5-byte form, which writes only that loop's setpoints. Without
-            // it, the 4-byte form: the position setpoints on firmware with
-            // the capability, both loops' on firmware without (#217).
-            if (args.contains("loop")) {
-                std::string loop;
-                if (!get_arg_string(args, "loop", loop) || (loop != "position" && loop != "speed")) {
-                    return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
-                            "loop must be 'position' or 'speed'"};
-                }
-                append_u8(frame.payload, loop == "position" ? DCMT_PID_LOOP_POSITION : DCMT_PID_LOOP_SPEED);
-            }
-            append_i16_le(frame.payload, static_cast<int16_t>(t1));
-            append_i16_le(frame.payload, static_cast<int16_t>(t2));
+            frame.payload.assign(msg.data, msg.data + msg.data_len);
             break;
         }
         case 5:    // set_pid_x1000: position loop
@@ -348,21 +482,32 @@ AdapterCallResult transmit(crumbs::Session &session, const inventory::InventoryD
     // motors that way. If the state can't be read, the command goes out as it
     // did before: this check says why nothing moves, it isn't an interlock.
     if (frame.opcode == DCMT_OP_SET_OPEN_LOOP || frame.opcode == DCMT_OP_SET_SETPOINT) {
-        int16_t command1 = 0, command2 = 0;
+        int64_t command1 = 0, command2 = 0;
+        bool parsed = false;
+        if (frame.opcode == DCMT_OP_SET_OPEN_LOOP) {
+            int16_t pwm1 = 0, pwm2 = 0;
+            parsed = read_i16_le(frame.payload, 0, pwm1) && read_i16_le(frame.payload, 2, pwm2);
+            command1 = pwm1;
+            command2 = pwm2;
+        } else {
+            dcmt_set_setpoint_t setpoint{};
+            parsed = frame.payload.size() <= UINT8_MAX &&
+                     dcmt_parse_set_setpoint_payload(frame.payload.data(), static_cast<uint8_t>(frame.payload.size()),
+                                                     &setpoint) == 0;
+            command1 = setpoint.target1;
+            command2 = setpoint.target2;
+        }
         crumbs::RawFrame state_frame;
         DcmtState state;
-        // The 5-byte SET_SETPOINT puts its loop byte before the targets.
-        const size_t targets =
-            frame.opcode == DCMT_OP_SET_SETPOINT && frame.payload.size() == DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN ? 1u
-                                                                                                               : 0u;
-        if (read_i16_le(frame.payload, targets, command1) && read_i16_le(frame.payload, targets + 2u, command2) &&
-            (command1 != 0 || command2 != 0) &&
-            session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_STATE, state_frame).ok() &&
+        if (parsed && (command1 != 0 || command2 != 0) &&
+            // A side query: the command goes out whether or not it answers,
+            // and its failure must not arm a recovery that undoes the command (#265).
+            session.query_read_side(static_cast<uint8_t>(device.address), DCMT_OP_GET_STATE, state_frame).ok() &&
             state_frame.type_id == DCMT_TYPE_ID && state_frame.opcode == DCMT_OP_GET_STATE &&
             parse_state(state_frame.payload, state)) {
             for (const int motor : {1, 2}) {
-                const int16_t command = motor == 1 ? command1 : command2;
-                const bool braked = (state.brakes & (motor == 1 ? 0x01u : 0x02u)) != 0u;
+                const int64_t command = motor == 1 ? command1 : command2;
+                const bool braked = (state.flags & (motor == 1 ? DCMT_FLAG_BRAKE1 : DCMT_FLAG_BRAKE2)) != 0u;
                 if (command != 0 && braked) {
                     const std::string m = "motor" + std::to_string(motor);
                     std::string message = m;
@@ -381,7 +526,17 @@ AdapterCallResult transmit(crumbs::Session &session, const inventory::InventoryD
         return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
                 "closed-loop modes need encoders; this device is configured with encoders: false"};
     }
-    return transmit_confirmed(session, device, frame, "DCMT SET command");
+    AdapterCallResult sent = transmit_confirmed(session, device, frame, "DCMT SET command");
+    if (sent.ok) {
+        // A command can move the stored setpoints; read them afresh.
+        drop_setpoints(static_cast<uint8_t>(device.address));
+    }
+    return sent;
+}
+
+void forget_setpoints() {
+    const std::lock_guard<std::mutex> lock(g_setpoints_mutex);
+    g_setpoints.clear();
 }
 
 AdapterCallResult call(crumbs::Session &session, const inventory::InventoryDevice &device, uint32_t function_id,

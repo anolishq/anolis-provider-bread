@@ -189,6 +189,25 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
         auto *kd2_arg = add_arg(*set_pid, "kd2_x10", VT_UINT64, "Channel 2 derivative gain x10.", true);
         kd2_arg->set_min_uint64(0);
         kd2_arg->set_max_uint64(255);
+        // The 12-byte SET_PID, u16 gains x1000 (contracts 0.11, #217), beside
+        // the x10 form. Only where advertised: older firmware would read its
+        // first 6 bytes as x10 gains.
+        if ((flags & RLHT_CAP_PID_X1000) != 0u) {
+            auto *wide =
+                add_function(caps, 9, "set_pid_x1000",
+                             "Set RLHT PID gains encoded x1000: gain = value / 1000, 0 to 65.535.", CAT_CONFIG);
+            for (const auto &[name, description] : std::initializer_list<std::pair<const char *, const char *>>{
+                     {"kp1_x1000", "Channel 1 proportional gain x1000."},
+                     {"ki1_x1000", "Channel 1 integral gain x1000."},
+                     {"kd1_x1000", "Channel 1 derivative gain x1000."},
+                     {"kp2_x1000", "Channel 2 proportional gain x1000."},
+                     {"ki2_x1000", "Channel 2 integral gain x1000."},
+                     {"kd2_x1000", "Channel 2 derivative gain x1000."}}) {
+                auto *gain = add_arg(*wide, name, VT_UINT64, description, true);
+                gain->set_min_uint64(0);
+                gain->set_max_uint64(UINT16_MAX);
+            }
+        }
     }
 
     if ((flags & RLHT_CAP_PERIOD_CONTROL) != 0u) {
@@ -331,28 +350,29 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     }
 
     if ((flags & (DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED)) != 0u) {
-        auto *set_setpoint = add_function(caps, 4, "set_setpoint", "Set DCMT control targets.", CAT_CONFIG);
-        auto *t1_arg = add_arg(*set_setpoint, "motor1_target", VT_INT64, "Motor 1 target value.", true);
-        t1_arg->set_min_int64(INT16_MIN);
-        t1_arg->set_max_int64(INT16_MAX);
-        auto *t2_arg = add_arg(*set_setpoint, "motor2_target", VT_INT64, "Motor 2 target value.", true);
-        t2_arg->set_min_int64(INT16_MIN);
-        t2_arg->set_max_int64(INT16_MAX);
-        // The 5-byte SET_SETPOINT (contracts 0.11, #217): write one loop's
-        // setpoints. Without it, firmware with the capability writes the
-        // position setpoints only, so closed_speed needs loop "speed".
-        if ((flags & DCMT_CAP_SETPOINT_LOOP) != 0u) {
-            const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
-            auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
-                                 speed ? "Which loop's setpoints to write: position (encoder counts) or speed (RPM). "
-                                         "Leave it out to write the position setpoints."
-                                       : "Which loop's setpoints to write: position (encoder counts). Leave it out "
-                                         "to write the position setpoints.",
-                                 false);
-            loop->add_allowed_values("position");
-            if (speed) {
-                loop->add_allowed_values("speed");
-            }
+        auto *set_setpoint = add_function(caps, 4, "set_setpoint", "Set one loop's DCMT control targets.", CAT_CONFIG);
+        // The 9-byte SET_SETPOINT (module major 4) writes the named loop's
+        // setpoints only: position targets in encoder counts within
+        // +/-DCMT_POSITION_TARGET_MAX, speed targets in RPM within
+        // +/-DCMT_SPEED_TARGET_MAX, which the adapter checks per loop.
+        const bool position = (flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u;
+        const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
+        auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
+                             position && speed ? "Which loop's setpoints to write: position or speed."
+                             : position        ? "Which loop's setpoints to write: position."
+                                               : "Which loop's setpoints to write: speed.",
+                             true);
+        if (position) loop->add_allowed_values("position");
+        if (speed) loop->add_allowed_values("speed");
+        const int64_t max = position ? DCMT_POSITION_TARGET_MAX : DCMT_SPEED_TARGET_MAX;
+        for (const char *name : {"motor1_target", "motor2_target"}) {
+            auto *target = add_arg(*set_setpoint, name, VT_INT64,
+                                   std::format("Motor {} target: encoder counts (position, within +/-{}) or RPM "
+                                               "(speed, within +/-{}).",
+                                               name[5], DCMT_POSITION_TARGET_MAX, DCMT_SPEED_TARGET_MAX),
+                                   true);
+            target->set_min_int64(-max);
+            target->set_max_int64(max);
         }
     }
 
@@ -383,12 +403,30 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);
     add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
-    // Encoder positions, raw counts in every mode (#217): an open-loop motor
-    // can be watched for a jam. Only with the position loop, which firmware
-    // built without encoders leaves out and `encoders: false` strips.
-    if ((flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u) {
-        add_signal(caps, "motor1_position", "Motor 1 encoder position, raw counts, in every mode.", VT_INT64);
-        add_signal(caps, "motor2_position", "Motor 2 encoder position, raw counts, in every mode.", VT_INT64);
+    // Each motor's encoder count, in every mode (#217), on firmware whose
+    // header for that motor is built as an encoder (contracts 0.14).
+    for (const auto &[bit, id, motor] : {std::tuple{DCMT_CAP_ENCODER_M1, "motor1_position", 1},
+                                         std::tuple{DCMT_CAP_ENCODER_M2, "motor2_position", 2}}) {
+        if ((flags & bit) != 0u) {
+            add_signal(caps, id,
+                       std::format("Motor {} encoder count, in every mode. It wraps modulo 2^32: take the "
+                                   "difference between reads as int32.",
+                                   motor),
+                       VT_INT64);
+        }
+    }
+    // Analog inputs (contracts 0.12, #217): raw counts, converted by whoever
+    // reads them. A pin not built as analog reads with QUALITY_UNKNOWN.
+    if ((flags & DCMT_CAP_INPUTS) != 0u) {
+        for (const char *pin : {"p1a", "p1b", "p2a", "p2b"}) {
+            add_signal(caps, std::string("input_") + pin,
+                       std::format("Port {} pin {} averaged ADC counts, raw: a fraction counts / 2^input_adc_bits of "
+                                   "the ADC reference, the board's supply rail. QUALITY_UNKNOWN when the pin is not an "
+                                   "analog input or has no reading yet.",
+                                   pin[1], pin[2]),
+                       VT_UINT64);
+        }
+        add_signal(caps, "input_adc_bits", "The ADC resolution the input counts are in, in bits.", VT_UINT64);
     }
     if ((flags & DCMT_CAP_FAULTS) != 0u) {
         add_signal(caps, "faults", kFaultsSignalDescription, VT_UINT64);
@@ -639,12 +677,13 @@ InventoryBuildResult build_inventory_from_probes(const ProviderConfig &config, c
             const DeviceSpec &spec = config.devices[*match_index];
             added.command_watchdog_ms = spec.command_watchdog_ms;
             added.command_watchdog_lease = spec.command_watchdog_lease;
-            // No encoders: drop the closed loops and their tuning (#179). The
+            // No encoders: drop the closed loops, their tuning and the encoder
+            // counts (#179). The
             // capability profile and its caps_flags tag keep what the firmware
             // advertised; only the offered functions change.
             if (type == DeviceType::Dcmt && !spec.encoders) {
-                constexpr uint32_t kEncoderCaps =
-                    DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING;
+                constexpr uint32_t kEncoderCaps = DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED |
+                                                  DCMT_CAP_PID_TUNING | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
                 added.encoders = false;
                 added.capabilities = build_capabilities(type, added.capability_profile.flags & ~kEncoderCaps);
             }

@@ -371,6 +371,48 @@ TEST(BreadInventoryTest, ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps) {
     }
 }
 
+// #217: set_pid_x1000 on RLHT only with PID tuning and RLHT_CAP_PID_X1000;
+// set_pid_x10 stays beside it.
+TEST(BreadInventoryTest, RlhtPidX1000OfferedOnlyWithTheX1000Cap) {
+    const uint32_t tuning = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_PID_TUNING;
+    const InventoryDevice without = queried_device(DeviceType::Rlht, tuning);
+    EXPECT_EQ(find_function(without, "set_pid_x1000"), nullptr);
+    EXPECT_NE(find_function(without, "set_pid_x10"), nullptr);
+
+    const InventoryDevice with = queried_device(DeviceType::Rlht, tuning | RLHT_CAP_PID_X1000);
+    const auto *fn = find_function(with, "set_pid_x1000");
+    ASSERT_NE(fn, nullptr);
+    EXPECT_EQ(fn->function_id(), 9u);
+    // CONFIG, as set_pid_x10: the e-stop ladder drives only ACTUATE functions.
+    EXPECT_EQ(fn->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
+    ASSERT_EQ(fn->args_size(), 6);
+    for (const auto &arg : fn->args()) {
+        EXPECT_TRUE(arg.required()) << arg.name();
+        EXPECT_TRUE(arg.has_min_uint64()) << arg.name();
+        EXPECT_EQ(arg.min_uint64(), 0u) << arg.name();
+        EXPECT_EQ(arg.max_uint64(), 65535u) << arg.name();
+    }
+    EXPECT_NE(find_function(with, "set_pid_x10"), nullptr);
+}
+
+// #217: the input signals only on DCMT firmware advertising DCMT_CAP_INPUTS.
+TEST(BreadInventoryTest, DcmtInputSignalsOfferedOnlyWithTheInputsCap) {
+    const auto signals_of = [](const InventoryDevice &device) {
+        std::vector<std::string> ids;
+        for (const auto &signal : device.capabilities.signals()) {
+            if (signal.signal_id().starts_with("input_")) {
+                ids.push_back(signal.signal_id());
+            }
+        }
+        return ids;
+    };
+    const InventoryDevice without = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS);
+    EXPECT_TRUE(signals_of(without).empty());
+    const InventoryDevice with = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_INPUTS);
+    EXPECT_EQ(signals_of(with),
+              (std::vector<std::string>{"input_p1a", "input_p1b", "input_p2a", "input_p2b", "input_adc_bits"}));
+}
+
 // #217: clear_faults and the faults signal only where the firmware
 // advertises latched faults (contracts 0.11).
 TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
@@ -406,36 +448,46 @@ TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
     }
 }
 
-// #217: set_setpoint takes `loop` only on firmware with the 5-byte form, and
-// `speed` only where the speed loop is advertised.
-TEST(BreadInventoryTest, SetSetpointLoopOfferedOnlyWithTheSetpointLoopCap) {
-    const uint32_t position = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION;
-    const auto loop_arg = [](const InventoryDevice &device) -> const anolis::deviceprovider::v1::ArgSpec * {
+// Module major 4: set_setpoint always takes a required `loop`, listing the
+// loops the firmware advertises, and its targets are bounded for the widest.
+TEST(BreadInventoryTest, SetSetpointLoopIsRequiredAndListsTheAdvertisedLoops) {
+    const auto arg_of = [](const InventoryDevice &device,
+                           const std::string &name) -> const anolis::deviceprovider::v1::ArgSpec * {
         const auto *fn = find_function(device, "set_setpoint");
         if (fn == nullptr) {
             return nullptr;
         }
         for (const auto &arg : fn->args()) {
-            if (arg.name() == "loop") {
+            if (arg.name() == name) {
                 return &arg;
             }
         }
         return nullptr;
     };
-    const InventoryDevice old = queried_device(DeviceType::Dcmt, position);
-    EXPECT_EQ(loop_arg(old), nullptr);
-
-    const InventoryDevice position_device = queried_device(DeviceType::Dcmt, position | DCMT_CAP_SETPOINT_LOOP);
-    const auto *position_only = loop_arg(position_device);
-    ASSERT_NE(position_only, nullptr);
-    EXPECT_FALSE(position_only->required());
-    EXPECT_EQ(allowed_values(*position_only), (std::vector<std::string>{"position"}));
-
-    const InventoryDevice speed_device =
-        queried_device(DeviceType::Dcmt, position | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_SETPOINT_LOOP);
-    const auto *both = loop_arg(speed_device);
-    ASSERT_NE(both, nullptr);
-    EXPECT_EQ(allowed_values(*both), (std::vector<std::string>{"position", "speed"}));
+    const struct {
+        uint32_t flags;
+        std::vector<std::string> loops;
+        int64_t max;
+    } cases[] = {
+        {DCMT_CAP_CLOSED_LOOP_POSITION, {"position"}, DCMT_POSITION_TARGET_MAX},
+        {DCMT_CAP_CLOSED_LOOP_SPEED, {"speed"}, DCMT_SPEED_TARGET_MAX},
+        {DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED, {"position", "speed"}, DCMT_POSITION_TARGET_MAX},
+    };
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.flags);
+        const InventoryDevice device = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.flags);
+        const auto *loop = arg_of(device, "loop");
+        ASSERT_NE(loop, nullptr);
+        EXPECT_TRUE(loop->required());
+        EXPECT_EQ(allowed_values(*loop), c.loops);
+        for (const char *name : {"motor1_target", "motor2_target"}) {
+            const auto *target = arg_of(device, name);
+            ASSERT_NE(target, nullptr) << name;
+            EXPECT_EQ(target->min_int64(), -c.max) << name;
+            EXPECT_EQ(target->max_int64(), c.max) << name;
+        }
+    }
+    EXPECT_EQ(find_function(queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS), "set_setpoint"), nullptr);
 }
 
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
@@ -471,8 +523,8 @@ TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
 // A DCMT configured with encoders: false offers no closed-loop control (#179):
 // the firmware advertises the loops whether or not encoders are fitted.
 TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
-    const uint32_t full =
-        DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING;
+    const uint32_t full = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED |
+                          DCMT_CAP_PID_TUNING | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
     ProviderConfig config = make_base_config();
     config.discovery_mode = DiscoveryMode::Manual;
     config.manual_addresses = {0x14, 0x15};
@@ -522,6 +574,37 @@ TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
     }
     EXPECT_EQ(result.supported_devices[0].descriptor.tags().at("caps_flags"),
               result.supported_devices[1].descriptor.tags().at("caps_flags"));
+}
+
+// #217: motorN_position follows DCMT_CAP_ENCODER_MN alone, independent of
+// the closed-loop caps, so an open-loop build with one encoder (dcmt0's)
+// offers that motor's count only.
+TEST(BreadInventoryTest, DcmtPositionSignalsFollowEachEncoderBit) {
+    const struct {
+        uint32_t bits;
+        bool m1, m2;
+    } cases[] = {{0, false, false},
+                 {DCMT_CAP_ENCODER_M1, true, false},
+                 {DCMT_CAP_ENCODER_M2, false, true},
+                 {DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2, true, true}};
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.bits);
+        const InventoryDevice device = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.bits);
+        EXPECT_EQ(signal_exists(device, "motor1_position"), c.m1);
+        EXPECT_EQ(signal_exists(device, "motor2_position"), c.m2);
+    }
+    // A signed count: it wraps through negative values.
+    const InventoryDevice both =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2);
+    for (const auto &signal : both.capabilities.signals()) {
+        if (signal.signal_id().ends_with("_position")) {
+            EXPECT_EQ(signal.value_type(), anolis::deviceprovider::v1::VALUE_TYPE_INT64) << signal.signal_id();
+        }
+    }
+    // The closed-loop caps alone bring no position.
+    const InventoryDevice loops =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION);
+    EXPECT_FALSE(signal_exists(loops, "motor1_position"));
 }
 
 TEST(BreadInventoryTest, EstopCountSignalFollowsTheContract) {

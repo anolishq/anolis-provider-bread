@@ -15,13 +15,34 @@ commit messages only.
 
 ### Added
 
-- DCMT `motor1_position` and `motor2_position`: each motor's encoder position
-  in raw counts, read from GET_STATE in every mode, open loop included (#217).
-  `motorN_value` reports PWM in open loop, so an open-loop motor's encoder
-  was not visible; now a host can see a jam, the position not moving under
-  PWM. Offered with `DCMT_CAP_CLOSED_LOOP_POSITION`, which firmware built
-  without encoders leaves out and `devices[].encoders: false` strips. No new
-  query: GET_STATE always carries the positions.
+- DCMT `motor1_position` and `motor2_position`: each motor's encoder count,
+  read from GET_STATE in every mode, open loop included (#217). In open loop
+  `motorN_value` is the PWM, so an open-loop motor's encoder was not visible;
+  now a host can see a jam, the count not moving under PWM. Each is offered
+  where the firmware advertises that motor's `DCMT_CAP_ENCODER_M1` or
+  `DCMT_CAP_ENCODER_M2` (contracts 0.14), independent of the closed-loop
+  caps, so an open-loop build with one encoder offers that motor's count
+  only. The count is the full i32 and wraps modulo 2^32: take the difference
+  between reads as int32. `devices[].encoders: false` strips both. No new
+  query, and not in the default read set.
+- RLHT `set_pid_x1000` (function 9), on firmware advertising
+  `RLHT_CAP_PID_X1000` (contracts 0.11, #217): the 12-byte SET_PID, six u16
+  gains x1000 (0 to 65.535), beside `set_pid_x10`, which still sends the
+  6-byte x10 form. Older firmware would read the wide form's first 6 bytes
+  as x10 gains, so the function is offered only where advertised.
+- DCMT analog inputs (contracts 0.12, #217), on firmware advertising
+  `DCMT_CAP_INPUTS`, which Slice_DCMT builds with an analog port do:
+  `input_p1a`, `input_p1b`, `input_p2a` and `input_p2b`, the raw averaged ADC
+  counts of each encoder-header pin, and `input_adc_bits`, their resolution.
+  The provider converts nothing. One GET_INPUTS serves them all, sent when one
+  is asked for; anolis polls every signal by id, so under anolis that is one
+  more query per poll on a board advertising the capability. A pin not
+  built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
+  does every input signal when the query fails; GET_INPUTS is a side query,
+  so its failure arms no recovery. anolis counts `UNKNOWN` as
+  stale, so on a board with one analog port, list the other port's two input
+  signals in the machine's `health.excluded_signals`, or its health reads
+  `STALE`.
 - Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
   or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
   the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS
@@ -34,14 +55,6 @@ commit messages only.
   with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
   DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
   do.
-- `set_setpoint` takes an optional `loop` (`position`, and `speed` where
-  `DCMT_CAP_CLOSED_LOOP_SPEED` is advertised) on DCMT firmware advertising
-  `DCMT_CAP_SETPOINT_LOOP` (contracts 0.11, #217), and sends the 5-byte
-  SET_SETPOINT, which writes only that loop's setpoints. That firmware reads
-  the 4-byte form as position setpoints only, so in `closed_speed` pass
-  `loop: speed`; without `loop` the call sends the 4-byte form as before. The
-  brake check before a nonzero setpoint reads the targets after the loop
-  byte, so a zero speed setpoint still goes out to a braked board.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
@@ -65,6 +78,32 @@ commit messages only.
   now advertises `DCMT_CAP_WATCHDOG_LEASE`, as Slice_DCMT `main` does.
 
 ### Changed
+
+- **Breaking, DCMT module major 4** (bread-crumbs-contracts 0.14.0, #217).
+  The provider accepts only DCMT firmware built against contracts 0.14 or
+  later and refuses major 3 as `IncompatibleModuleMajor`; flash the DCMT
+  firmware and deploy this provider together. RLHT is unchanged.
+  - GET_STATE is 19 bytes. `motorN_brake` and `estop` come from its `flags`
+    byte. `motorN_value` in `closed_position` is the encoder count, now
+    32-bit, wrapping modulo 2^32.
+  - In the closed-loop modes `motorN_target` comes from GET_SETPOINTS, the
+    loop's stored setpoint. The reply is cached per device, as the contracts
+    ask. It is reused only while GET_STATE's flags are clear (no brake,
+    e-stop or fault; a hold moves the position setpoints every pass) and its
+    mode and flags are unchanged. It is read again after a successful call,
+    after any failed I/O on the address, or once it is 10 s old. It is a side
+    query (#265): when it fails, the targets read 0 with `QUALITY_UNKNOWN` and
+    nothing is marked. In open loop the target is the PWM and nothing extra is
+    sent.
+  - `set_setpoint` sends the one 9-byte SET_SETPOINT,
+    `[loop][target1:i32][target2:i32]`, and its `loop` argument is now
+    required, listing the loops the firmware advertises: no default writes
+    the right loop in both modes. Position targets are within
+    ±16,777,215 counts (`DCMT_POSITION_TARGET_MAX`) and speed targets within
+    ±32,767 RPM; outside is `OUT_OF_RANGE`. A call without `loop` is now
+    `INVALID_ARGUMENT`.
+  - `DCMT_CAP_SETPOINT_LOOP` is gone from the contracts, and with it the
+    4- and 5-byte forms.
 
 - **Breaking:** builds against bread-crumbs-contracts 0.13.0 and CRUMBS
   0.17.0 (from 0.9.0 and 0.16.0), the versions Slice_DCMT and Slice_RLHT
@@ -97,6 +136,29 @@ commit messages only.
   SDK's metrics contract had described that last case as `io_failed` (#240).
 
 ### Fixed
+
+- A reply that arrives but fails its CRC is no longer taken as an outage
+  (#217, feastorg/Slice_DCMT#119). Slice_DCMT fails 3-9 % of GET_STATE CRCs
+  while its motor loop runs. A read whose every attempt failed its CRC marked
+  the address failed, so the next success armed a recovery, which re-drove
+  the board's safe outputs mid-run: at `retry_count: 3`, 9 % per attempt and
+  a 2.5 s poll, about once every 9 hours per board if attempts fail
+  independently. Such a read is still
+  retried, counted as failed and reported as a failed read; it no longer
+  marks the address or arms a recovery. A read that gets no reply still does.
+
+- A failed operation inside the safe-output pass, or a failed side query,
+  no longer makes the next read or call run the safe-output pass again (#265).
+  Any success after a failure armed a recovery, and the recovery's pass ran
+  after the runtime's next command, undoing it while the call answered OK.
+  The pass now consumes a recovery it armed itself; one pending before it
+  stands. Side queries, sent after a successful read or call of the same
+  device, count in the stats but neither mark the address failed nor arm a
+  recovery: GET_FAULTS, the DCMT brake check's GET_STATE before a motor
+  command, and the watchdog status refresh. A failure on the pass's last
+  step still leaves the address failed, so the next success, usually the
+  runtime's next call, re-drives a board whose outputs did not get set, after
+  that call.
 
 - On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
   Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is

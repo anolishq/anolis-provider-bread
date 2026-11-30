@@ -125,10 +125,11 @@ bool rearm_if_rebooted(crumbs::Session &session, const inventory::InventoryDevic
 }
 
 crumbs::SessionStatus query_status(crumbs::Session &session, const inventory::InventoryDevice &device,
-                                   WatchdogStatus &out) {
+                                   WatchdogStatus &out, bool side) {
     crumbs::RawFrame frame;
     crumbs::SessionStatus status =
-        session.query_read(static_cast<uint8_t>(device.address), BREAD_OP_GET_WATCHDOG, frame);
+        side ? session.query_read_side(static_cast<uint8_t>(device.address), BREAD_OP_GET_WATCHDOG, frame)
+             : session.query_read(static_cast<uint8_t>(device.address), BREAD_OP_GET_WATCHDOG, frame);
     if (!status) {
         return status;
     }

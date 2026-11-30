@@ -6,6 +6,10 @@
 
 #include "config/provider_config.hpp"
 
+extern "C" {
+#include <bread/dcmt_ops.h>
+}
+
 namespace anolis_provider_bread {
 namespace {
 
@@ -98,13 +102,15 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
 
     const auto *set_setpoint = find_fn(dcmt_caps, "set_setpoint");
     ASSERT_NE(set_setpoint, nullptr);
-    ASSERT_EQ(set_setpoint->args_size(), 2);
-    EXPECT_EQ(set_setpoint->args(0).name(), "motor1_target");
-    EXPECT_EQ(set_setpoint->args(0).min_int64(), -32768);
-    EXPECT_EQ(set_setpoint->args(0).max_int64(), 32767);
-    EXPECT_EQ(set_setpoint->args(1).name(), "motor2_target");
-    EXPECT_EQ(set_setpoint->args(1).min_int64(), -32768);
-    EXPECT_EQ(set_setpoint->args(1).max_int64(), 32767);
+    ASSERT_EQ(set_setpoint->args_size(), 3);
+    EXPECT_EQ(set_setpoint->args(0).name(), "loop");
+    EXPECT_TRUE(set_setpoint->args(0).required());
+    EXPECT_EQ(set_setpoint->args(1).name(), "motor1_target");
+    EXPECT_EQ(set_setpoint->args(1).min_int64(), -DCMT_POSITION_TARGET_MAX);
+    EXPECT_EQ(set_setpoint->args(1).max_int64(), DCMT_POSITION_TARGET_MAX);
+    EXPECT_EQ(set_setpoint->args(2).name(), "motor2_target");
+    EXPECT_EQ(set_setpoint->args(2).min_int64(), -DCMT_POSITION_TARGET_MAX);
+    EXPECT_EQ(set_setpoint->args(2).max_int64(), DCMT_POSITION_TARGET_MAX);
 }
 
 // set_tc_select chooses the thermocouple each heater channel follows, and

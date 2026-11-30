@@ -39,6 +39,11 @@ void append_u16_le(std::vector<uint8_t> &out, uint16_t value) {
 
 void append_i16_le(std::vector<uint8_t> &out, int16_t value) { append_u16_le(out, static_cast<uint16_t>(value)); }
 
+void append_u32_le(std::vector<uint8_t> &out, uint32_t value) {
+    append_u16_le(out, static_cast<uint16_t>(value & 0xFFFFu));
+    append_u16_le(out, static_cast<uint16_t>(value >> 16));
+}
+
 uint16_t read_u16_le(const uint8_t *data) {
     return static_cast<uint16_t>(data[0] | (static_cast<uint16_t>(data[1]) << 8));
 }
@@ -75,21 +80,18 @@ std::vector<uint8_t> CrumbsCannedBus::build_rlht_state_payload(const DeviceState
 }
 
 // DCMT GET_STATE: the mode and open-loop PWM the device holds, brakes
-// released, no e-stop presses. 20 bytes, DCMT_STATE_FIXED_LEN (module major
-// 2), matching dcmt_adapter.cpp parse_state. Seeded driving both motors.
+// released, no e-stop presses. 19 bytes, DCMT_STATE_FIXED_LEN (module major
+// 4), matching dcmt_adapter.cpp parse_state. Seeded driving both motors.
 std::vector<uint8_t> CrumbsCannedBus::build_dcmt_state_payload(const DeviceState &dev) {
     std::vector<uint8_t> p;
     append_u8(p, dev.dcmt_mode);
+    append_u8(p, 0);  // flags: no e-stop, brakes released, no fault
     append_i16_le(p, dev.dcmt_m1_pwm);
     append_i16_le(p, dev.dcmt_m2_pwm);
+    append_u32_le(p, 0);  // pos1
+    append_u32_le(p, 0);  // pos2
     append_i16_le(p, BREAD_INVALID_I16);
     append_i16_le(p, BREAD_INVALID_I16);
-    append_i16_le(p, 0);
-    append_i16_le(p, 0);
-    append_i16_le(p, BREAD_INVALID_I16);
-    append_i16_le(p, BREAD_INVALID_I16);
-    append_u8(p, 0);
-    append_u8(p, 0);
     append_u8(p, 0);  // estop_count
     return p;
 }
@@ -259,6 +261,8 @@ I2cStatus CrumbsCannedBus::emit_reply(uint8_t address, uint8_t *rx_data, size_t 
         payload = build_rlht_state_payload(dev);
     } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_STATE) {
         payload = build_dcmt_state_payload(dev);
+    } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_SETPOINTS) {
+        payload.assign(DCMT_SETPOINTS_FIXED_LEN, 0);  // both loops' setpoints at 0
     } else if (dev.pending_reply_opcode == BREAD_OP_GET_FAULTS) {
         payload = {dev.faults};
     } else if (dev.pending_reply_opcode == BREAD_OP_GET_WATCHDOG) {
