@@ -79,7 +79,8 @@ void refresh_watchdog(crumbs::Session& session, const inventory::InventoryDevice
         return;
     }
     watchdog::WatchdogStatus status;
-    if (!watchdog::query_status(session, device, status)) {
+    // After a successful read or call of the device: a side query (#265).
+    if (!watchdog::query_status(session, device, status, true)) {
         return;
     }
     runtime::record_watchdog_reading(id, status);

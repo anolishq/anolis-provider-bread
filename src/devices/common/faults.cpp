@@ -23,7 +23,9 @@ bool supported(const inventory::InventoryDevice &device) {
 
 crumbs::SessionStatus query(crumbs::Session &session, const inventory::InventoryDevice &device, uint8_t &out) {
     crumbs::RawFrame frame;
-    crumbs::SessionStatus status = session.query_read(static_cast<uint8_t>(device.address), BREAD_OP_GET_FAULTS, frame);
+    // A side query: it follows the device's GET_STATE in the same read (#265).
+    crumbs::SessionStatus status =
+        session.query_read_side(static_cast<uint8_t>(device.address), BREAD_OP_GET_FAULTS, frame);
     if (!status) {
         return status;
     }
