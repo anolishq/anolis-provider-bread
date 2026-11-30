@@ -193,18 +193,8 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
     if (has_estop_count && should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
 
-    // Latched faults: a second query, sent only when the signal is asked for
-    // and the firmware advertises them. A failed query reports the signal
-    // with QUALITY_UNKNOWN and leaves the state signals as read.
-    if (faults::supported(device) && should_include(signal_ids, faults::kSignalId)) {
-        uint8_t bits = 0;
-        if (faults::query(session, device, bits)) {
-            vals.push_back(make_signal_value(faults::kSignalId, make_uint64_val(bits)));
-        } else {
-            vals.push_back(make_signal_value(faults::kSignalId, make_uint64_val(0),
-                                             anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN));
-        }
-    }
+    // Latched faults: a second query, only when asked for (faults.hpp).
+    faults::append_signal(session, device, should_include(signal_ids, faults::kSignalId), vals);
 
     return result;
 }

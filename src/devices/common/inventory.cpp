@@ -121,9 +121,11 @@ constexpr const char *kClearTripDescription =
 constexpr const char *kClearFaultsDescription =
     "Clear every latched fault (firmware advertising FAULTS): a stalled DCMT motor, an RLHT heater over "
     "temperature, not rising or with an open thermocouple. Operator action only, once the cause is fixed: "
-    "never call it from a behaviour tree or a mode-transition hook. A clear resumes nothing: while a fault "
-    "was latched the slice held its safe state and refused commands that could move or heat, so command "
-    "the device again afterwards.";
+    "release the software e-stop and put the runtime in MANUAL first (CONFIG calls are refused while the "
+    "e-stop is engaged, manual calls are blocked in AUTO, everything in IDLE). Never call it from a "
+    "behaviour tree or a mode-transition hook. A clear resumes nothing: while a fault was latched the "
+    "slice held its safe state and refused commands that could move or heat, so command the device again "
+    "afterwards.";
 constexpr const char *kFaultsSignalDescription =
     "Latched fault bits, as GET_FAULTS reports them (DCMT_FAULT_* or RLHT_FAULT_*); 0 when none. While "
     "nonzero the slice holds its safe state and refuses commands that could move or heat.";

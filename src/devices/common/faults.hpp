@@ -13,9 +13,12 @@
  */
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "crumbs/session.hpp"
 #include "devices/common/inventory.hpp"
+#include "protocol.pb.h"
 
 namespace anolis_provider_bread::faults {
 
@@ -27,5 +30,15 @@ bool supported(const inventory::InventoryDevice &device);
 
 /** @brief Query GET_FAULTS and parse the bits into @p out. */
 crumbs::SessionStatus query(crumbs::Session &session, const inventory::InventoryDevice &device, uint8_t &out);
+
+/**
+ * @brief Append the `faults` signal to a read, for both families.
+ *
+ * Only when the firmware advertises faults and @p asked says the signal was
+ * asked for: then one GET_FAULTS, its bits with QUALITY_OK, or 0 with
+ * QUALITY_UNKNOWN when the query fails.
+ */
+void append_signal(crumbs::Session &session, const inventory::InventoryDevice &device, bool asked,
+                   std::vector<anolis::deviceprovider::v1::SignalValue> &values);
 
 }  // namespace anolis_provider_bread::faults

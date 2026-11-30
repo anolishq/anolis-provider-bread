@@ -13,6 +13,7 @@
 extern "C" {
 #include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
+#include <bread/dcmt_ops.h>
 #include <bread/rlht_ops.h>
 }
 
@@ -769,6 +770,48 @@ TEST_F(RlhtAdapterTest, Call_ClearWatchdogTrip_SendsEmptyClearFrame) {
 
 // #217: as on DCMT, the faults signal is RLHT's GET_FAULTS bits, on firmware
 // advertising RLHT_CAP_FAULTS, and clear_faults (8) sends an empty clear.
+// #217: a faults reply that is not this device's GET_FAULTS, carries no
+// bits, or never comes reads with QUALITY_UNKNOWN, never as 0 faults OK; the
+// signal is left out without the capability or when not asked for.
+TEST_F(RlhtAdapterTest, ReadSignals_Faults_AnUnreadableReplyIsUnknown) {
+    using anolis::deviceprovider::v1::SignalValue;
+    script_state_reply(make_state_payload(RLHT_MODE_OPEN_LOOP, 0, 250, 250, 0, 0, 0, 0, 1000, 1000, 0x09));
+    const auto faults_of = [&](const std::vector<std::string> &ids) -> const SignalValue * {
+        static AdapterReadResult last;
+        last = read_signals(session, device, ids);
+        EXPECT_TRUE(last.ok) << last.error_message;
+        for (const auto &value : last.values) {
+            if (value.signal_id() == "faults") {
+                return &value;
+            }
+        }
+        return nullptr;
+    };
+    transport.read_replies[BREAD_OP_GET_FAULTS] = crumbs::RawFrame{RLHT_TYPE_ID, BREAD_OP_GET_FAULTS, {0x01}};
+    EXPECT_EQ(faults_of({"faults"}), nullptr) << "not advertised";
+
+    device.capability_profile.flags = RLHT_CAP_FAULTS;
+    EXPECT_EQ(faults_of({}), nullptr) << "not in the default set";
+    const SignalValue *read = faults_of({"faults"});
+    ASSERT_NE(read, nullptr);
+    EXPECT_EQ(read->quality(), SignalValue::QUALITY_OK);
+
+    for (const auto &[why, reply] : std::initializer_list<std::pair<const char *, crumbs::RawFrame>>{
+             {"another type's reply", crumbs::RawFrame{DCMT_TYPE_ID, BREAD_OP_GET_FAULTS, {0x01}}},
+             {"another opcode", crumbs::RawFrame{RLHT_TYPE_ID, BREAD_OP_GET_WATCHDOG, {0x01}}},
+             {"no bits", crumbs::RawFrame{RLHT_TYPE_ID, BREAD_OP_GET_FAULTS, {}}}}) {
+        SCOPED_TRACE(why);
+        transport.read_replies[BREAD_OP_GET_FAULTS] = reply;
+        const SignalValue *bad = faults_of({"faults"});
+        ASSERT_NE(bad, nullptr);
+        EXPECT_EQ(bad->quality(), SignalValue::QUALITY_UNKNOWN);
+    }
+    transport.read_replies.erase(BREAD_OP_GET_FAULTS);
+    const SignalValue *missing = faults_of({"faults"});
+    ASSERT_NE(missing, nullptr);
+    EXPECT_EQ(missing->quality(), SignalValue::QUALITY_UNKNOWN);
+}
+
 TEST_F(RlhtAdapterTest, ReadSignals_FaultsAndBuildFrame_ClearFaults) {
     script_state_reply(make_state_payload(RLHT_MODE_OPEN_LOOP, 0, 250, 250, 0, 0, 0, 0, 1000, 1000, 0x09));
     transport.read_replies[BREAD_OP_GET_FAULTS] =

@@ -17,9 +17,11 @@ commit messages only.
 
 - Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
   or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
-  the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), queried only when
-  the signal is asked for, so the default read set sends nothing new; a failed
-  query reports it with `QUALITY_UNKNOWN`. `clear_faults` (function 8 on both
+  the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS
+  when the signal is asked for. anolis polls every signal by id, so under
+  anolis that is one more query per device per poll. A reply that fails,
+  carries no bits, or is not this device's GET_FAULTS reports it with
+  `QUALITY_UNKNOWN`. `clear_faults` (function 8 on both
   families, `CATEGORY_CONFIG`, no arguments) sends CLEAR_FAULTS, an
   operator's acknowledgement like `clear_watchdog_trip`. A command refused
   with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock

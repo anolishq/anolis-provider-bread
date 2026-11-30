@@ -286,8 +286,9 @@ DCMT SET command refused: FAULT
 ```
 
 The device's `faults` signal holds the latched bits as the firmware reports
-them (`DCMT_FAULT_*`, `RLHT_FAULT_*` in bread-crumbs-contracts); it is read
-only when asked for, with one extra query. Fix the cause, then call
+them (`DCMT_FAULT_*`, `RLHT_FAULT_*` in bread-crumbs-contracts), from one
+GET_FAULTS when it is read. anolis polls it with the other signals, so that is
+one more query per device per poll. Fix the cause, then call
 `clear_faults`, an operator action like `clear_watchdog_trip`. A clear resumes
 nothing, so command the device again afterwards.
 
