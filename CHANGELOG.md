@@ -19,8 +19,9 @@ commit messages only.
   `DCMT_CAP_INPUTS`, which Slice_DCMT builds with an analog port do:
   `input_p1a`, `input_p1b`, `input_p2a` and `input_p2b`, the raw averaged ADC
   counts of each encoder-header pin, and `input_adc_bits`, their resolution.
-  The provider converts nothing. One GET_INPUTS serves them all, sent only
-  when one is asked for, so the default read set sends nothing new. A pin not
+  The provider converts nothing. One GET_INPUTS serves them all, sent when one
+  is asked for; anolis polls every signal by id, so under anolis that is one
+  more query per poll on a board advertising the capability. A pin not
   built as analog, or without a reading yet, reads with `QUALITY_UNKNOWN`, as
   does every input signal when the query fails.
 - `devices[].command_watchdog_lease` (default false) arms the command
