@@ -249,9 +249,15 @@ TEST(BreadProviderRuntimeTest, UnderALeaseOnlyAnAppliedCallEndsTheKeepalive) {
     const auto clear = rt.resolve_function_id("dcmt0", "clear_watchdog_trip");
     ASSERT_TRUE(clear.has_value());
     ASSERT_TRUE(rt.call("dcmt0", *clear, {}).ok);
-    const uint64_t after_read_and_clear = session->stats_for(0x09).ok;
+    // set_pid_x1000 sends SET_PID, which the firmware does not count.
+    anolis_provider_bread::ValueMap gains;
+    for (const char* gain : {"kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000", "kd2_x1000"}) {
+        gains[gain] = anolis_provider_bread::make_uint64_val(1000);
+    }
+    ASSERT_TRUE(rt.call("dcmt0", 5u, gains).ok);  // set_pid_x1000
+    const uint64_t after_unfed_calls = session->stats_for(0x09).ok;
     std::this_thread::sleep_for(std::chrono::milliseconds{100});
-    EXPECT_GE(session->stats_for(0x09).ok, after_read_and_clear + 2) << "a read or a clear ended the feeding";
+    EXPECT_GE(session->stats_for(0x09).ok, after_unfed_calls + 2) << "a read, a clear or SET_PID ended the feeding";
 
     anolis_provider_bread::ValueMap args;
     args["motor1_pwm"] = anolis_provider_bread::make_int64_val(0);

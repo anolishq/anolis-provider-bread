@@ -83,6 +83,20 @@ void arm_if_configured(crumbs::Session &session, const inventory::InventoryDevic
     }
 }
 
+bool feeds_lease(DeviceType type, uint8_t opcode) {
+    if (opcode == BREAD_OP_SET_WATCHDOG) {
+        return true;
+    }
+    switch (type) {
+        case DeviceType::Dcmt:
+            return opcode == DCMT_OP_SET_OPEN_LOOP || opcode == DCMT_OP_SET_BRAKE || opcode == DCMT_OP_SET_MODE ||
+                   opcode == DCMT_OP_SET_SETPOINT;
+        case DeviceType::Rlht:
+            return opcode == RLHT_OP_SET_MODE || opcode == RLHT_OP_SET_SETPOINTS || opcode == RLHT_OP_SET_OPEN_DUTY;
+    }
+    return false;
+}
+
 void refresh_lease_before_clear(crumbs::Session &session, const inventory::InventoryDevice &device) {
     if (device.command_watchdog_ms <= 0 || !capability_supported(device) || !uses_lease(device)) {
         return;

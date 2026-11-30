@@ -23,13 +23,19 @@ commit messages only.
   lets the watchdog trip. The runtime must send an actuating call more often
   than `command_watchdog_ms`, or the board trips and takes its safe state;
   an idle machine, in MANUAL with no calls, trips too. Until the runtime's
-  first applied call after arming, the keepalive (#192) re-sends the lease's
-  SET_WATCHDOG instead of polling: a read does not end it, nor does
-  `clear_watchdog_trip`. Before `clear_watchdog_trip` the provider re-sends
+  first applied call that feeds the lease after arming, the keepalive (#192)
+  re-sends the lease's SET_WATCHDOG instead of polling. Only the commands the
+  firmware counts feed it: DCMT `set_open_loop`, `set_brake`, `set_mode` and
+  `set_setpoint`; RLHT `set_mode`, `set_setpoints` and `set_open_duty_pct`.
+  A read does not end the keepalive, nor does a PID, period or thermocouple
+  setting, nor `clear_watchdog_trip`. Before `clear_watchdog_trip` the provider re-sends
   the lease, since CLEAR_WATCHDOG_TRIP stamps no liveness under one and an
   idle board would trip straight back. Health reports `watchdog_lease`. On
   firmware without the capability the watchdog is armed as before, fed by
-  any traffic, with a warning. The mock DCMT now advertises
+  any traffic, with a warning. Firmware built with `*_WATCHDOG_BOOT_MS`
+  boots armed with no lease, so a reboot the provider does not see as an I/O
+  failure leaves the board without one until the next re-arm. The mock DCMT
+  now advertises
   `DCMT_CAP_WATCHDOG_LEASE`, as Slice_DCMT `main` does.
 
 ### Changed
