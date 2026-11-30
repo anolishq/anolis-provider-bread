@@ -577,6 +577,13 @@ TEST_F(RlhtAdapterTest, Call_SetPidX1000_SendsTwelveBytes) {
         EXPECT_EQ(sent, gains[i]) << names[i];
     }
 
+    ValueMap missing = args;
+    missing.erase("ki2_x1000");
+    crumbs::RawFrame unsent;
+    const auto incomplete = build_frame(9u, missing, unsent);
+    EXPECT_FALSE(incomplete.ok);
+    EXPECT_EQ(incomplete.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+
     args["kd2_x1000"] = make_uint64_val(65536u);
     crumbs::RawFrame refused;
     const auto too_large = build_frame(9u, args, refused);

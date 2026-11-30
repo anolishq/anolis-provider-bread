@@ -383,8 +383,12 @@ TEST(BreadInventoryTest, RlhtPidX1000OfferedOnlyWithTheX1000Cap) {
     const auto *fn = find_function(with, "set_pid_x1000");
     ASSERT_NE(fn, nullptr);
     EXPECT_EQ(fn->function_id(), 9u);
+    // CONFIG, as set_pid_x10: the e-stop ladder drives only ACTUATE functions.
+    EXPECT_EQ(fn->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
     ASSERT_EQ(fn->args_size(), 6);
     for (const auto &arg : fn->args()) {
+        EXPECT_TRUE(arg.required()) << arg.name();
+        EXPECT_EQ(arg.min_uint64(), 0u) << arg.name();
         EXPECT_EQ(arg.max_uint64(), 65535u) << arg.name();
     }
     EXPECT_NE(find_function(with, "set_pid_x10"), nullptr);
