@@ -175,7 +175,7 @@ AdapterCallResult transmit_confirmed(crumbs::Session &session, const inventory::
                 std::string message = op;
                 message += " refused: ";
                 message += refusal.name != nullptr ? refusal.name : hex_byte(after.reason);
-                return {false, refusal.code, message};
+                return {false, refusal.code, message, after.reason};
             }
             case CRUMBS_SET_REJECTED:
                 return {false, Status::CODE_INTERNAL, op + " rejected: " + reject_name(after.reason)};

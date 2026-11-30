@@ -14,6 +14,11 @@
  * - RLHT: set_setpoints 0/0, set_mode open_loop, then set_open_duty_pct 0/0.
  *   Each is safe if another is lost: a zero setpoint turns a closed loop off
  *   on current firmware, and open loop at zero duty leaves both relays open.
+ *   Firmware with RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open loop
+ *   as WRONG_MODE and keeps the setpoints it had, which heat at the next
+ *   switch to closed loop. That refusal counts as done only when both stored
+ *   setpoints read back 0 or less, logged at INFO; otherwise the step fails,
+ *   naming the setpoints kept (#217).
  *
  * Each call goes through the device's adapter, so it is confirmed from
  * GET_ACK like any setter call (set_confirm.hpp). Every step is sent even if
