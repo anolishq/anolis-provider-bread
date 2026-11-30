@@ -23,9 +23,14 @@ bool already_zero(const DeviceAdapter &adapter, crumbs::Session &session, const 
         why = "reading the stored values back failed: " + read.error_message;
         return false;
     }
-    bool zero = !read.values.empty();
+    // Every signal named, each read with QUALITY_OK: a missing one, or a
+    // placeholder value, is not a reading.
+    bool zero = read.values.size() == step.wrong_mode_is_done_if_zero.size();
     std::string kept;
     for (const auto &value : read.values) {
+        if (value.quality() != anolis::deviceprovider::v1::SignalValue::QUALITY_OK) {
+            zero = false;
+        }
         const double stored = value.value().double_value();
         if (stored > 0.0) {
             zero = false;
