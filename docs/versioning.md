@@ -60,7 +60,7 @@ This provider pins a specific release at build time: CMake FetchContent download
 | Device | Expected major | Expected minor |
 |--------|----------------|----------------|
 | RLHT | 1 | 0 |
-| DCMT | 2 | 0 |
+| DCMT | 3 | 0 |
 
 These values come from `RLHT_MODULE_VER_MAJOR/MINOR` and `DCMT_MODULE_VER_MAJOR/MINOR` in the contracts headers.
 The module major is the wire-compatibility number: any device whose firmware reports a different major is rejected at probe time.
