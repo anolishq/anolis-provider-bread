@@ -571,7 +571,7 @@ TEST_F(RlhtAdapterTest, Call_SetPidX1000_SendsTwelveBytes) {
     ASSERT_EQ(frame.payload.size(), RLHT_SET_PID_X1000_PAYLOAD_LEN);
     for (int i = 0; i < 6; ++i) {
         uint16_t sent = 0;
-        read_u16_le(frame.payload, static_cast<size_t>(2 * i), sent);
+        read_u16_le(frame.payload, 2 * static_cast<size_t>(i), sent);
         EXPECT_EQ(sent, gains[i]) << names[i];
     }
 
