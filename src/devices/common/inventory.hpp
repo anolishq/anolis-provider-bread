@@ -89,6 +89,9 @@ struct InventoryDevice {
     // Configured firmware command-watchdog timeout (devices[].command_watchdog_ms);
     // 0 = never arm. Only honored when capability flags advertise support.
     int command_watchdog_ms = 0;
+    // devices[].command_watchdog_lease: arm as a commands-only lease when the
+    // firmware advertises WATCHDOG_LEASE (#217).
+    bool command_watchdog_lease = false;
     // devices[].encoders: false leaves out a DCMT's closed-loop control (#179).
     // capability_profile keeps what the firmware advertised.
     bool encoders = true;

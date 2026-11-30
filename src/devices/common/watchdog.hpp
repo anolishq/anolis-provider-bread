@@ -41,6 +41,19 @@ struct WatchdogStatus {
 bool capability_supported(const inventory::InventoryDevice &device);
 
 /**
+ * @brief Whether the device's watchdog is armed as a commands-only lease:
+ * `command_watchdog_lease` is set and the firmware advertises WATCHDOG_LEASE.
+ * Then only actuating commands and SET_WATCHDOG refresh it, not polls.
+ */
+bool uses_lease(const inventory::InventoryDevice &device);
+
+/**
+ * @brief Send the device's SET_WATCHDOG: the 3-byte commands-only form when
+ * uses_lease(), the 2-byte form otherwise. Sends nothing and logs nothing.
+ */
+crumbs::SessionStatus send_set_watchdog(crumbs::Session &session, const inventory::InventoryDevice &device);
+
+/**
  * @brief Arm the device's watchdog when configured and supported; log outcome.
  *
  * No-op when `command_watchdog_ms` is 0. When configured but the capability

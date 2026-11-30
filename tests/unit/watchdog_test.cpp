@@ -222,6 +222,62 @@ TEST(WatchdogTest, CannedBusRejectsClearTripWithPayload) {
     EXPECT_TRUE(status.tripped) << "a clear with a payload must leave the trip set";
 }
 
+// #217: with command_watchdog_lease set and WATCHDOG_LEASE advertised, the
+// watchdog is armed with the 3-byte commands-only form, for both families.
+TEST(WatchdogTest, ArmSendsTheCommandsOnlyLeaseWhenConfiguredAndAdvertised) {
+    FakeTransport transport;
+    crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
+    ASSERT_TRUE(session.open());
+
+    auto dcmt = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 5000);
+    dcmt.command_watchdog_lease = true;
+    inventory::InventoryDevice rlht;
+    rlht.descriptor.set_device_id("rlht0");
+    rlht.type = DeviceType::Rlht;
+    rlht.address = 0x13;
+    rlht.capability_profile.flags = RLHT_CAP_CMD_WATCHDOG | RLHT_CAP_WATCHDOG_LEASE;
+    rlht.command_watchdog_ms = 5000;
+    rlht.command_watchdog_lease = true;
+    EXPECT_TRUE(uses_lease(dcmt));
+    EXPECT_TRUE(uses_lease(rlht));
+
+    arm_if_configured(session, dcmt, "test");
+    arm_if_configured(session, rlht, "test");
+
+    ASSERT_EQ(transport.sent_frames.size(), 2U);
+    for (const auto &frame : transport.sent_frames) {
+        EXPECT_EQ(frame.opcode, BREAD_OP_SET_WATCHDOG);
+        ASSERT_EQ(frame.payload.size(), BREAD_WATCHDOG_SET_LEASE_PAYLOAD_LEN);
+        EXPECT_EQ(frame.payload[0], 0x88u);
+        EXPECT_EQ(frame.payload[1], 0x13u);
+        EXPECT_EQ(frame.payload[2], BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
+    }
+}
+
+// #217: the 3-byte form only where WATCHDOG_LEASE is advertised, since older
+// firmware reads 2 bytes and ignores the flags; without the setting, the
+// 2-byte form as before.
+TEST(WatchdogTest, ArmSendsTheTwoByteFormWithoutTheLeaseOrItsCapability) {
+    FakeTransport transport;
+    crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
+    ASSERT_TRUE(session.open());
+
+    auto unadvertised = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG, 5000);
+    unadvertised.command_watchdog_lease = true;
+    const auto unset = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 5000);
+    EXPECT_FALSE(uses_lease(unadvertised));
+    EXPECT_FALSE(uses_lease(unset));
+
+    arm_if_configured(session, unadvertised, "test");
+    arm_if_configured(session, unset, "test");
+
+    ASSERT_EQ(transport.sent_frames.size(), 2U);
+    for (const auto &frame : transport.sent_frames) {
+        EXPECT_EQ(frame.opcode, BREAD_OP_SET_WATCHDOG);
+        EXPECT_EQ(frame.payload.size(), BREAD_WATCHDOG_SET_PAYLOAD_LEN);
+    }
+}
+
 TEST(WatchdogTest, ArmIsSkippedWhenUnconfiguredOrUnsupported) {
     FakeTransport transport;
     crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});

@@ -162,12 +162,13 @@ TEST(BreadInventoryTest, ManualInventoryPreservesConfiguredIdentityAndTracksMiss
     EXPECT_EQ(result.missing_expected_ids[0], "drive-main");
 }
 
-TEST(BreadInventoryTest, MatchedConfigCarriesCommandWatchdogMsIntoInventory) {
+TEST(BreadInventoryTest, MatchedConfigCarriesTheCommandWatchdogIntoInventory) {
     ProviderConfig config = make_base_config();
     config.discovery_mode = DiscoveryMode::Manual;
     config.manual_addresses = {0x14, 0x15};
     DeviceSpec configured{"drive-main", DeviceType::Dcmt, "Main Drive", 0x14};
     configured.command_watchdog_ms = 5000;
+    configured.command_watchdog_lease = true;
     config.devices = {configured};
 
     std::vector<ProbeRecord> probes = {
@@ -191,8 +192,10 @@ TEST(BreadInventoryTest, MatchedConfigCarriesCommandWatchdogMsIntoInventory) {
     for (const auto &device : result.supported_devices) {
         if (device.descriptor.device_id() == "drive-main") {
             EXPECT_EQ(device.command_watchdog_ms, 5000);
+            EXPECT_TRUE(device.command_watchdog_lease);
         } else {
             EXPECT_EQ(device.command_watchdog_ms, 0);
+            EXPECT_FALSE(device.command_watchdog_lease);
         }
     }
 }

@@ -90,8 +90,14 @@ std::optional<Keepalive::Clock::time_point> Keepalive::tick_locked(Clock::time_p
             continue;
         }
         if (fed.next_due <= now) {
-            WatchdogStatus ignored;
-            (void)query_status(session_, fed.device, ignored);
+            // Under a commands-only lease a poll feeds nothing, and re-sending
+            // SET_WATCHDOG is the keepalive (bread_watchdog.h).
+            if (uses_lease(fed.device)) {
+                (void)send_set_watchdog(session_, fed.device);
+            } else {
+                WatchdogStatus ignored;
+                (void)query_status(session_, fed.device, ignored);
+            }
             fed.next_due = now + fed.interval;
         }
         next = next ? std::min(*next, fed.next_due) : fed.next_due;

@@ -174,6 +174,27 @@ TEST_F(KeepaliveTest, FeedsEachArmedWatchdogWithinAQuarterOfItsTimeoutUntilItsFi
     EXPECT_TRUE(fed_at[kNoCapability].empty());
 }
 
+// #217: under a commands-only lease a poll feeds nothing, so the keepalive
+// re-sends the lease's SET_WATCHDOG instead of querying GET_WATCHDOG.
+TEST_F(KeepaliveTest, FeedsALeaseWithSetWatchdog) {
+    auto leased = make_device("dcmt0", DeviceType::Dcmt, kDcmt, DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 400);
+    leased.command_watchdog_lease = true;
+    const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
+    Keepalive keepalive(*session_, {leased}, milliseconds{30000}, armed);
+
+    for (Clock::time_point now = armed; now <= armed + milliseconds{1000}; now += milliseconds{5}) {
+        keepalive.tick(now);
+    }
+
+    const auto frames = transport_->sent_to(kDcmt);
+    ASSERT_GE(frames.size(), 9U);  // every 100 ms over 1 s
+    for (const auto &frame : frames) {
+        EXPECT_EQ(frame.opcode, BREAD_OP_SET_WATCHDOG);
+        ASSERT_EQ(frame.payload.size(), BREAD_WATCHDOG_SET_LEASE_PAYLOAD_LEN);
+        EXPECT_EQ(frame.payload[2], BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
+    }
+}
+
 TEST_F(KeepaliveTest, FirstCallLogsTheMarginOnce) {
     const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
     Keepalive keepalive(*session_, devices_, milliseconds{30000}, armed);

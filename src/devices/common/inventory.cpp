@@ -591,6 +591,7 @@ InventoryBuildResult build_inventory_from_probes(const ProviderConfig &config, c
             InventoryDevice &added = result.supported_devices.back();
             const DeviceSpec &spec = config.devices[*match_index];
             added.command_watchdog_ms = spec.command_watchdog_ms;
+            added.command_watchdog_lease = spec.command_watchdog_lease;
             // No encoders: drop the closed loops and their tuning (#179). The
             // capability profile and its caps_flags tag keep what the firmware
             // advertised; only the offered functions change.

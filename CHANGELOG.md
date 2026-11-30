@@ -13,6 +13,19 @@ commit messages only.
 
 ## [Unreleased]
 
+### Added
+
+- `devices[].command_watchdog_lease` (default false) arms the command
+  watchdog as a commands-only lease, on firmware that advertises
+  `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,
+  #217). Polls then no longer feed it: only the type's actuating commands
+  and SET_WATCHDOG do, so a control path that stops while polling goes on
+  lets the watchdog trip. The runtime must send an actuating call more often
+  than `command_watchdog_ms`. Until the runtime's first call after arming,
+  the keepalive (#192) re-sends the lease's SET_WATCHDOG instead of polling.
+  On firmware without the capability the watchdog is armed as before, fed
+  by any traffic, with a warning.
+
 ### Changed
 
 - **Breaking:** builds against bread-crumbs-contracts 0.13.0 and CRUMBS
