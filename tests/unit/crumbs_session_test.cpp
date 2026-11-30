@@ -447,6 +447,21 @@ TEST(CrumbsSessionRecovery, ACrcFailureIsNotAnOutage) {
     EXPECT_TRUE(session.last_op_failed(0x14u));
     ASSERT_TRUE(session.send(0x14u, frame));
     EXPECT_TRUE(session.take_recovery(0x14u));
+
+    // After a real outage a CRC failure neither clears the mark nor ends the
+    // outage: the recovery waits for a clean exchange (a rebooted board's).
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        transport.read_actions.push_back({SessionStatus::failure(SessionErrorCode::ReadFailed, "NACK"), {}});
+    }
+    EXPECT_FALSE(session.query_read(0x14u, 0x80u, reply));
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        transport.read_actions.push_back({crc, {}});
+    }
+    EXPECT_FALSE(session.query_read(0x14u, 0x80u, reply));
+    EXPECT_TRUE(session.last_op_failed(0x14u)) << "a corrupted reply cleared the outage";
+    EXPECT_FALSE(session.recovery_pending(0x14u)) << "a corrupted reply ended the outage";
+    ASSERT_TRUE(session.send(0x14u, frame));
+    EXPECT_TRUE(session.take_recovery(0x14u));
 }
 
 TEST(CrumbsSessionRecovery, SuccessAfterFailureSetsRecoveryOnce) {
