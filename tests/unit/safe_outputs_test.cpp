@@ -3,11 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 
 #include "crumbs/crumbs_canned_bus.hpp"
 #include "crumbs/crumbs_transport.hpp"
 #include "crumbs/session.hpp"
+#include "devices/common/device_adapter.hpp"
 #include "devices/common/inventory.hpp"
 #include "devices/common/set_confirm.hpp"
 
@@ -86,6 +88,71 @@ TEST_F(SafeOutputsTest, ARefusedStepIsReportedAndTheRestAreStillSent) {
     EXPECT_EQ(safe_outputs::to_metric(result).rfind("not set: set_setpoints: ", 0), 0u);
     EXPECT_EQ(bus->writes_of(kRlhtAddr, RLHT_OP_SET_MODE), 1);
     EXPECT_EQ(bus->writes_of(kRlhtAddr, RLHT_OP_SET_OPEN_DUTY), 1);
+}
+
+// #217: firmware with RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open
+// loop as WRONG_MODE and keeps the setpoints it had, which heat at the next
+// switch to closed loop. The refusal counts as done only when both stored
+// setpoints read 0 or less; otherwise the step fails, naming what is kept.
+TEST_F(SafeOutputsTest, AWrongModeRefusalOfZeroSetpointsIsDoneOnlyWhenNoneAreKept) {
+    rlht.capability_profile.flags |= RLHT_CAP_SETPOINT_LIMITS;
+
+    // The canned board keeps 30.0 C on both channels.
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    const safe_outputs::Result kept = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(kept.ok);
+    EXPECT_NE(kept.failures.find("WRONG_MODE"), std::string::npos) << kept.failures;
+    EXPECT_NE(kept.failures.find("keeps setpoint1_c 30"), std::string::npos) << kept.failures;
+    EXPECT_NE(kept.failures.find("setpoint2_c 30"), std::string::npos) << kept.failures;
+    EXPECT_EQ(bus->writes_of(kRlhtAddr, RLHT_OP_SET_OPEN_DUTY), 1);
+
+    // This drive's zero setpoints are applied; the next one is refused with
+    // nothing kept, and counts as done.
+    ASSERT_TRUE(safe_outputs::drive(*session, rlht).ok);
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    const safe_outputs::Result zeroed = safe_outputs::drive(*session, rlht);
+    EXPECT_TRUE(zeroed.ok) << zeroed.failures;
+    EXPECT_EQ(safe_outputs::to_metric(zeroed), "set");
+}
+
+// #217: only WRONG_MODE, only with the capability, and only a refusal: a
+// held board's refusal or a frame that never arrives still fails the step.
+TEST_F(SafeOutputsTest, OtherFailuresOfZeroSetpointsStillFailWithSetpointLimits) {
+    rlht.capability_profile.flags |= RLHT_CAP_SETPOINT_LIMITS;
+    ASSERT_TRUE(safe_outputs::drive(*session, rlht).ok);  // nothing kept from here on
+
+    for (const uint8_t reason :
+         std::initializer_list<uint8_t>{BREAD_REFUSE_ESTOP, BREAD_REFUSE_WATCHDOG_TRIP, BREAD_REFUSE_FAULT}) {
+        SCOPED_TRACE(static_cast<int>(reason));
+        bus->refuse_next(kRlhtAddr, reason);  // set_setpoints
+        const safe_outputs::Result held = safe_outputs::drive(*session, rlht);
+        EXPECT_FALSE(held.ok);
+        EXPECT_EQ(held.failures.rfind("set_setpoints: ", 0), 0u) << held.failures;
+    }
+
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    bus->fail_state_reads(kRlhtAddr, 10);                  // and what it keeps cannot be read
+    const safe_outputs::Result unread = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(unread.ok);
+    EXPECT_NE(unread.failures.find("reading the stored values back failed"), std::string::npos) << unread.failures;
+    bus->fail_state_reads(kRlhtAddr, 0);
+
+    bus->drop_next(kRlhtAddr, kConfirmedSends);  // set_setpoints never arrives
+    const safe_outputs::Result lost = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(lost.ok);
+    EXPECT_EQ(lost.failures.rfind("set_setpoints: ", 0), 0u) << lost.failures;
+
+    rlht.capability_profile.flags &= ~RLHT_CAP_SETPOINT_LIMITS;
+    bus->refuse_next(kRlhtAddr, BREAD_REFUSE_WRONG_MODE);  // set_setpoints
+    const safe_outputs::Result unlimited = safe_outputs::drive(*session, rlht);
+    EXPECT_FALSE(unlimited.ok);
+    EXPECT_NE(unlimited.failures.find("WRONG_MODE"), std::string::npos) << unlimited.failures;
+
+    // The exemption is the setpoints step's alone.
+    const auto steps = adapter_for(DeviceType::Rlht).safe_output_steps();
+    ASSERT_EQ(steps.size(), 3u);
+    EXPECT_EQ(steps[1].wrong_mode_is_done_with_caps, 0u);
+    EXPECT_EQ(steps[2].wrong_mode_is_done_with_caps, 0u);
 }
 
 TEST_F(SafeOutputsTest, AStepThatNeverArrivesIsReported) {

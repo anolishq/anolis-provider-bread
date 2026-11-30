@@ -13,6 +13,18 @@ commit messages only.
 
 ## [Unreleased]
 
+### Fixed
+
+- On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
+  Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
+  refused as `WRONG_MODE` whenever the board is already in open loop, and the
+  board keeps the setpoints it had, which heat at the next switch to closed
+  loop. When both stored setpoints read back 0 or less, that refusal now
+  counts as done, logged at INFO, and the device reports `safe_outputs: set`.
+  Otherwise the step fails as before, and its message names the setpoints
+  kept. Any other refusal, a step that never arrives, and `WRONG_MODE` from
+  firmware without the capability still fail it (#217).
+
 ### Changed
 
 - **Breaking:** builds against bread-crumbs-contracts 0.13.0 and CRUMBS

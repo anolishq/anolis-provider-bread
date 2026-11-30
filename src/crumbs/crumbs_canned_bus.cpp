@@ -120,6 +120,8 @@ void CrumbsCannedBus::reject_next(uint8_t address, uint8_t reason) {
 
 void CrumbsCannedBus::drop_next(uint8_t address, int count) { devices_[address].drop_count += count; }
 
+void CrumbsCannedBus::fail_state_reads(uint8_t address, int count) { devices_[address].state_read_failures = count; }
+
 void CrumbsCannedBus::fail_ack_reads(uint8_t address, int count, int skip) {
     devices_[address].ack_read_skip = skip;
     devices_[address].ack_read_failures = count;
@@ -242,6 +244,12 @@ I2cStatus CrumbsCannedBus::emit_reply(uint8_t address, uint8_t *rx_data, size_t 
     reply.type_id = dev.type_id;
     reply.opcode = dev.pending_reply_opcode;
     std::vector<uint8_t> payload;
+    const bool state_read = (dev.type_id == RLHT_TYPE_ID && dev.pending_reply_opcode == RLHT_OP_GET_STATE) ||
+                            (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_STATE);
+    if (state_read && dev.state_read_failures > 0) {
+        --dev.state_read_failures;
+        return I2cStatus::failure(I2cError::BusError, "canned bus: injected GET_STATE read failure");
+    }
     if (dev.type_id == RLHT_TYPE_ID && dev.pending_reply_opcode == RLHT_OP_GET_STATE) {
         payload = build_rlht_state_payload(dev);
     } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_STATE) {

@@ -97,6 +97,7 @@ TEST_P(SetConfirmRefusalTest, RefusedIsAnErrorNamingTheReasonAndIsNotResent) {
     EXPECT_FALSE(result.ok);
     EXPECT_EQ(result.error_code, c.code);
     EXPECT_NE(result.error_message.find(std::string("refused: ") + c.name), std::string::npos) << result.error_message;
+    EXPECT_EQ(result.refusal_reason, c.reason);
     EXPECT_EQ(sends(), 2) << "a refused SET must not be re-sent";
 }
 
@@ -118,6 +119,8 @@ TEST_F(SetConfirmTest, RejectedIsInternalNamingTheReason) {
     EXPECT_FALSE(no_handler.ok);
     EXPECT_EQ(no_handler.error_code, Status::CODE_INTERNAL);
     EXPECT_NE(no_handler.error_message.find("rejected: NO_HANDLER"), std::string::npos) << no_handler.error_message;
+    // A rejection is not a refusal: no BREAD_REFUSE_* reason (#217).
+    EXPECT_EQ(no_handler.refusal_reason, 0u);
 
     bus->reject_next(kAddr, CRUMBS_ACK_REJECT_TYPE);
     const AdapterCallResult type = set_periods();
