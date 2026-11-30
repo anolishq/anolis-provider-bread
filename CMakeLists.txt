@@ -109,8 +109,8 @@ if(DEFINED BREAD_CONTRACTS_DIR AND NOT BREAD_CONTRACTS_DIR STREQUAL "")
 else()
     FetchContent_Declare(
         bread_crumbs_contracts
-        URL https://github.com/feastorg/bread-crumbs-contracts/releases/download/v0.13.0/bread-crumbs-contracts-0.13.0-source.tar.gz
-        URL_HASH SHA256=47480552e72d9a1d3f477dbd7ca2e7182b211fd1c0ffdcb434067fe74a5a4565
+        URL https://github.com/feastorg/bread-crumbs-contracts/releases/download/v0.14.0/bread-crumbs-contracts-0.14.0-source.tar.gz
+        URL_HASH SHA256=6d4087e5f3348306d15627a8e96b516b3cc2f852f1d57fa5a57e69a122550218
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     )
     FetchContent_MakeAvailable(bread_crumbs_contracts)
