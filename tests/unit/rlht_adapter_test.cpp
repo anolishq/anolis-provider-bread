@@ -555,6 +555,42 @@ TEST_F(RlhtAdapterTest, Call_SetPidX10_ValidArgs_SendsSixBytes) {
     EXPECT_EQ(payload.at(3), 12u);
 }
 
+// #217: set_pid_x1000 (9) sends the 12-byte SET_PID, six u16 gains x1000
+// little-endian in kp1, ki1, kd1, kp2, ki2, kd2 order; above 65535 is refused.
+TEST_F(RlhtAdapterTest, Call_SetPidX1000_SendsTwelveBytes) {
+    const uint64_t gains[] = {1500u, 25u, 0u, 65535u, 300u, 7u};
+    const char *names[] = {"kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000", "kd2_x1000"};
+    ValueMap args;
+    for (int i = 0; i < 6; ++i) {
+        args[names[i]] = make_uint64_val(gains[i]);
+    }
+
+    const auto result = call(session, device, 9u, args);
+
+    ASSERT_TRUE(result.ok) << result.error_message;
+    const auto &frame = transport.sent_frames.at(0).second;
+    EXPECT_EQ(frame.opcode, RLHT_OP_SET_PID);
+    ASSERT_EQ(frame.payload.size(), RLHT_SET_PID_X1000_PAYLOAD_LEN);
+    for (int i = 0; i < 6; ++i) {
+        uint16_t sent = 0;
+        read_u16_le(frame.payload, 2 * static_cast<size_t>(i), sent);
+        EXPECT_EQ(sent, gains[i]) << names[i];
+    }
+
+    ValueMap missing = args;
+    missing.erase("ki2_x1000");
+    crumbs::RawFrame unsent;
+    const auto incomplete = build_frame(9u, missing, unsent);
+    EXPECT_FALSE(incomplete.ok);
+    EXPECT_EQ(incomplete.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+
+    args["kd2_x1000"] = make_uint64_val(65536u);
+    crumbs::RawFrame refused;
+    const auto too_large = build_frame(9u, args, refused);
+    EXPECT_FALSE(too_large.ok);
+    EXPECT_EQ(too_large.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+}
+
 TEST_F(RlhtAdapterTest, Call_SetPidX10_ValueTooLarge_ReturnsOutOfRange) {
     const auto args = make_args({
         {"kp1_x10", make_uint64_val(256u)},  // > 255
