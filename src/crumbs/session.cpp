@@ -238,7 +238,16 @@ void Session::record_outcome(uint8_t address, const SessionStatus &status, bool 
         }
     } else {
         ++stats.failed;
-        if (!side) {
+        // A reply that arrived but failed its CRC (the transport's
+        // DecodeFailed) came from a device that is there: Slice_DCMT fails
+        // 3-9 % of GET_STATE CRCs while its motor loop runs
+        // (feastorg/Slice_DCMT#119). Even after every retry it is not an
+        // outage, so it neither marks the address nor, with the next success,
+        // arms a recovery that would re-drive the safe outputs mid-run.
+        // Only the last attempt's code counts: NACKs followed by a corrupted
+        // reply mean the device is answering again.
+        const bool delivered = status.code == SessionErrorCode::DecodeFailed;
+        if (!side && !delivered) {
             last_op_failed_.insert(address);
         }
     }

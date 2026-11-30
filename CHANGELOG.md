@@ -109,6 +109,16 @@ commit messages only.
 
 ### Fixed
 
+- A reply that arrives but fails its CRC is no longer taken as an outage
+  (#217, feastorg/Slice_DCMT#119). Slice_DCMT fails 3-9 % of GET_STATE CRCs
+  while its motor loop runs. A read whose every attempt failed its CRC marked
+  the address failed, so the next success armed a recovery, which re-drove
+  the board's safe outputs mid-run: at `retry_count: 3`, 9 % per attempt and
+  a 2.5 s poll, about once every 9 hours per board if attempts fail
+  independently. Such a read is still
+  retried, counted as failed and reported as a failed read; it no longer
+  marks the address or arms a recovery. A read that gets no reply still does.
+
 - A failed operation inside the safe-output pass, or a failed side query,
   no longer makes the next read or call run the safe-output pass again (#265).
   Any success after a failure armed a recovery, and the recovery's pass ran
