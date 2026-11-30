@@ -353,8 +353,10 @@ AdapterCallResult call(crumbs::Session &session, const inventory::InventoryDevic
 // loop off on current firmware, open loop stops the PID driving the relays,
 // and zero duty leaves both open. Mode goes before duty because the slice
 // ignores set_open_duty_pct in closed loop. Firmware with
-// RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open loop as WRONG_MODE;
-// there the PID drives nothing, so that refusal counts as done (#217).
+// RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open loop as WRONG_MODE,
+// and keeps the setpoints it had: they heat at the next switch to closed
+// loop. That refusal counts as done only when both stored setpoints already
+// read 0 or less (#217).
 std::vector<SafeOutputStep> safe_output_steps() {
     std::vector<SafeOutputStep> steps(3);
     steps[0].function_id = 2;
@@ -362,6 +364,7 @@ std::vector<SafeOutputStep> safe_output_steps() {
     steps[0].args["setpoint1_c"] = make_double_val(0.0);
     steps[0].args["setpoint2_c"] = make_double_val(0.0);
     steps[0].wrong_mode_is_done_with_caps = RLHT_CAP_SETPOINT_LIMITS;
+    steps[0].wrong_mode_is_done_if_zero = {"setpoint1_c", "setpoint2_c"};
     steps[1].function_id = 1;
     steps[1].name = "set_mode";
     steps[1].args["mode"] = make_string_val("open_loop");

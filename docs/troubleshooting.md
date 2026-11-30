@@ -285,7 +285,21 @@ logged and leaves the device at `STATE_FAULT`:
 ```
 
 Its health carries the same text in `metrics["safe_outputs"]`, and the other
-steps were still sent. A refusal names the firmware's reason: an e-stop in
+steps were still sent.
+
+RLHT firmware that advertises `RLHT_CAP_SETPOINT_LIMITS` refuses
+`set_setpoints` in open loop as `WRONG_MODE`, and keeps the setpoints it had.
+They are not heating then, but they heat at the next switch to closed loop. If
+both read back 0 or less, the refusal counts as done (logged at INFO). If not,
+the step fails and names them:
+
+```text
+[WARN] device rlht0: safe outputs not set: set_setpoints: RLHT SET command refused: WRONG_MODE; the device keeps setpoint1_c 80.0
+```
+
+Clear them before closed loop runs again: switch to closed loop with the
+heater otherwise safe and send `set_setpoints` 0/0, or power-cycle the board,
+which boots with setpoints 0. A refusal names the firmware's reason: an e-stop in
 force or a tripped command watchdog refuses commands until it is released.
 Read the device back to see which outputs are off. The FAULT clears when a
 later attempt succeeds, at the next provider start or the device's next

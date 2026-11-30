@@ -100,8 +100,11 @@ struct SafeOutputStep {
     std::string name;
     ValueMap args;
     // On firmware advertising any of these caps flags, a WRONG_MODE refusal
-    // of this step means it is not needed, and counts as done (#217).
+    // of this step counts as done if each of wrong_mode_is_done_if_zero then
+    // reads 0 or less: the state the step would have set is already there
+    // (#217). Otherwise the refusal fails the step, as any other does.
     uint32_t wrong_mode_is_done_with_caps = 0;
+    std::vector<std::string> wrong_mode_is_done_if_zero;
 };
 
 inline bool get_arg_bool(const ValueMap &args, const std::string &key, bool &out) {

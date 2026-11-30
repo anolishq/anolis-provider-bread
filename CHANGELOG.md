@@ -17,11 +17,13 @@ commit messages only.
 
 - On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
   Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is
-  refused as `WRONG_MODE` whenever the board is already in open loop. There
-  the PID drives nothing, so that refusal now counts as done, and the
-  device reports `safe_outputs: set` instead of `not set`. Any other
-  refusal, or `WRONG_MODE` from firmware without the capability, still
-  fails the step (#217).
+  refused as `WRONG_MODE` whenever the board is already in open loop, and the
+  board keeps the setpoints it had, which heat at the next switch to closed
+  loop. When both stored setpoints read back 0 or less, that refusal now
+  counts as done, logged at INFO, and the device reports `safe_outputs: set`.
+  Otherwise the step fails as before, and its message names the setpoints
+  kept. Any other refusal, a step that never arrives, and `WRONG_MODE` from
+  firmware without the capability still fail it (#217).
 
 ### Changed
 
