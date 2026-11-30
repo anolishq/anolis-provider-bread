@@ -390,6 +390,73 @@ TEST(BreadInventoryTest, RlhtPidX1000OfferedOnlyWithTheX1000Cap) {
     EXPECT_NE(find_function(with, "set_pid_x10"), nullptr);
 }
 
+// #217: clear_faults and the faults signal only where the firmware
+// advertises latched faults (contracts 0.11).
+TEST(BreadInventoryTest, FaultsOfferedOnlyWithTheFaultsCap) {
+    const struct {
+        DeviceType type;
+        uint32_t base;
+        uint32_t faults;
+    } cases[] = {
+        {DeviceType::Rlht, RLHT_CAP_BASELINE_FLAGS, RLHT_CAP_FAULTS},
+        {DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS, DCMT_CAP_FAULTS},
+    };
+    const auto has_signal = [](const InventoryDevice &device, const std::string &id) {
+        for (const auto &signal : device.capabilities.signals()) {
+            if (signal.signal_id() == id) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const auto &c : cases) {
+        SCOPED_TRACE(to_string(c.type));
+        const InventoryDevice with = queried_device(c.type, c.base | c.faults);
+        const auto *fn = find_function(with, "clear_faults");
+        ASSERT_NE(fn, nullptr);
+        EXPECT_EQ(fn->function_id(), 8u);
+        EXPECT_EQ(fn->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
+        EXPECT_EQ(fn->args_size(), 0);
+        EXPECT_TRUE(has_signal(with, "faults"));
+
+        const InventoryDevice without = queried_device(c.type, c.base);
+        EXPECT_EQ(find_function(without, "clear_faults"), nullptr);
+        EXPECT_FALSE(has_signal(without, "faults"));
+    }
+}
+
+// #217: set_setpoint takes `loop` only on firmware with the 5-byte form, and
+// `speed` only where the speed loop is advertised.
+TEST(BreadInventoryTest, SetSetpointLoopOfferedOnlyWithTheSetpointLoopCap) {
+    const uint32_t position = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION;
+    const auto loop_arg = [](const InventoryDevice &device) -> const anolis::deviceprovider::v1::ArgSpec * {
+        const auto *fn = find_function(device, "set_setpoint");
+        if (fn == nullptr) {
+            return nullptr;
+        }
+        for (const auto &arg : fn->args()) {
+            if (arg.name() == "loop") {
+                return &arg;
+            }
+        }
+        return nullptr;
+    };
+    const InventoryDevice old = queried_device(DeviceType::Dcmt, position);
+    EXPECT_EQ(loop_arg(old), nullptr);
+
+    const InventoryDevice position_device = queried_device(DeviceType::Dcmt, position | DCMT_CAP_SETPOINT_LOOP);
+    const auto *position_only = loop_arg(position_device);
+    ASSERT_NE(position_only, nullptr);
+    EXPECT_FALSE(position_only->required());
+    EXPECT_EQ(allowed_values(*position_only), (std::vector<std::string>{"position"}));
+
+    const InventoryDevice speed_device =
+        queried_device(DeviceType::Dcmt, position | DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_SETPOINT_LOOP);
+    const auto *both = loop_arg(speed_device);
+    ASSERT_NE(both, nullptr);
+    EXPECT_EQ(allowed_values(*both), (std::vector<std::string>{"position", "speed"}));
+}
+
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
     const uint32_t base = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_PID_TUNING;
 

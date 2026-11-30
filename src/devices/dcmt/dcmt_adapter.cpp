@@ -8,9 +8,11 @@
 
 #include <string>
 
+#include "devices/common/faults.hpp"
 #include "devices/common/set_confirm.hpp"
 
 extern "C" {
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/dcmt_ops.h>
 }
@@ -174,6 +176,9 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
     if (should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
 
+    // Latched faults: a second query, only when asked for (faults.hpp).
+    faults::append_signal(session, device, should_include(signal_ids, faults::kSignalId), vals);
+
     return result;
 }
 
@@ -255,6 +260,18 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
                         "motor target values must be in [-32768, 32767]"};
             }
             frame.opcode = DCMT_OP_SET_SETPOINT;
+            // `loop`, offered only with DCMT_CAP_SETPOINT_LOOP, selects the
+            // 5-byte form, which writes only that loop's setpoints. Without
+            // it, the 4-byte form: the position setpoints on firmware with
+            // the capability, both loops' on firmware without (#217).
+            if (args.contains("loop")) {
+                std::string loop;
+                if (!get_arg_string(args, "loop", loop) || (loop != "position" && loop != "speed")) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                            "loop must be 'position' or 'speed'"};
+                }
+                append_u8(frame.payload, loop == "position" ? DCMT_PID_LOOP_POSITION : DCMT_PID_LOOP_SPEED);
+            }
             append_i16_le(frame.payload, static_cast<int16_t>(t1));
             append_i16_le(frame.payload, static_cast<int16_t>(t2));
             break;
@@ -296,6 +313,9 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
         case 6:  // clear_watchdog_trip: empty payload, operator-invoked only
             frame.opcode = BREAD_OP_CLEAR_WATCHDOG_TRIP;
             break;
+        case 8:  // clear_faults: empty payload, operator-invoked only
+            frame.opcode = BREAD_OP_CLEAR_FAULTS;
+            break;
         default:
             return {false, anolis::deviceprovider::v1::Status::CODE_NOT_FOUND,
                     "unknown DCMT function_id " + std::to_string(function_id)};
@@ -316,7 +336,11 @@ AdapterCallResult transmit(crumbs::Session &session, const inventory::InventoryD
         int16_t command1 = 0, command2 = 0;
         crumbs::RawFrame state_frame;
         DcmtState state;
-        if (read_i16_le(frame.payload, 0u, command1) && read_i16_le(frame.payload, 2u, command2) &&
+        // The 5-byte SET_SETPOINT puts its loop byte before the targets.
+        const size_t targets =
+            frame.opcode == DCMT_OP_SET_SETPOINT && frame.payload.size() == DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN ? 1u
+                                                                                                               : 0u;
+        if (read_i16_le(frame.payload, targets, command1) && read_i16_le(frame.payload, targets + 2u, command2) &&
             (command1 != 0 || command2 != 0) &&
             session.query_read(static_cast<uint8_t>(device.address), DCMT_OP_GET_STATE, state_frame).ok() &&
             state_frame.type_id == DCMT_TYPE_ID && state_frame.opcode == DCMT_OP_GET_STATE &&

@@ -118,6 +118,17 @@ constexpr const char *kClearTripDescription =
     "from a behaviour tree or a mode-transition hook; the runtime does not enforce allowed_modes. A "
     "clear resumes nothing: actuating commands sent while tripped were ignored, so command the device "
     "again afterwards.";
+constexpr const char *kClearFaultsDescription =
+    "Clear every latched fault (firmware advertising FAULTS): a stalled DCMT motor, an RLHT heater over "
+    "temperature, not rising or with an open thermocouple. Operator action only, once the cause is fixed: "
+    "release the software e-stop and put the runtime in MANUAL first (CONFIG calls are refused while the "
+    "e-stop is engaged, manual calls are blocked in AUTO, everything in IDLE). Never call it from a "
+    "behaviour tree or a mode-transition hook. A clear resumes nothing: while a fault was latched the "
+    "slice held its safe state and refused commands that could move or heat, so command the device again "
+    "afterwards.";
+constexpr const char *kFaultsSignalDescription =
+    "Latched fault bits, as GET_FAULTS reports them (DCMT_FAULT_* or RLHT_FAULT_*); 0 when none. While "
+    "nonzero the slice holds its safe state and refuses commands that could move or heat.";
 constexpr const char *kDcmtClearTripDescription =
     "Clear a latched command-watchdog trip (firmware advertising CLEAR_WATCHDOG_TRIP). Operator action "
     "only: release the software e-stop and put the runtime in MANUAL first (CONFIG calls are refused "
@@ -245,6 +256,10 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
         // acknowledgement, not something a safe-state ladder should drive.
         add_function(caps, 7, "clear_watchdog_trip", kClearTripDescription, CAT_CONFIG);
     }
+    // CATEGORY_CONFIG, for the same reason as the trip clear.
+    if ((flags & RLHT_CAP_FAULTS) != 0u) {
+        add_function(caps, 8, "clear_faults", kClearFaultsDescription, CAT_CONFIG);
+    }
 
     add_signal(caps, "mode", "Current RLHT control mode.", VT_STRING);
     add_signal(caps, "t1_c", "Channel 1 measured temperature.", VT_DOUBLE, "C");
@@ -263,6 +278,9 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
     add_signal(caps, "estop", "Emergency stop state derived from RLHT flags.", VT_BOOL);
     if ((flags & RLHT_CAP_ESTOP_COUNT) != 0u) {
         add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
+    }
+    if ((flags & RLHT_CAP_FAULTS) != 0u) {
+        add_signal(caps, "faults", kFaultsSignalDescription, VT_UINT64);
     }
 
     return caps;
@@ -339,6 +357,22 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         auto *t2_arg = add_arg(*set_setpoint, "motor2_target", VT_INT64, "Motor 2 target value.", true);
         t2_arg->set_min_int64(INT16_MIN);
         t2_arg->set_max_int64(INT16_MAX);
+        // The 5-byte SET_SETPOINT (contracts 0.11, #217): write one loop's
+        // setpoints. Without it, firmware with the capability writes the
+        // position setpoints only, so closed_speed needs loop "speed".
+        if ((flags & DCMT_CAP_SETPOINT_LOOP) != 0u) {
+            const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
+            auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
+                                 speed ? "Which loop's setpoints to write: position (encoder counts) or speed (RPM). "
+                                         "Leave it out to write the position setpoints."
+                                       : "Which loop's setpoints to write: position (encoder counts). Leave it out "
+                                         "to write the position setpoints.",
+                                 false);
+            loop->add_allowed_values("position");
+            if (speed) {
+                loop->add_allowed_values("speed");
+            }
+        }
     }
 
     if ((flags & DCMT_CAP_PID_TUNING) != 0u) {
@@ -355,6 +389,9 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         // CATEGORY_CONFIG, not ACTUATE: same reason as the RLHT clear above.
         add_function(caps, 6, "clear_watchdog_trip", kDcmtClearTripDescription, CAT_CONFIG);
     }
+    if ((flags & DCMT_CAP_FAULTS) != 0u) {
+        add_function(caps, 8, "clear_faults", kClearFaultsDescription, CAT_CONFIG);
+    }
 
     add_signal(caps, "mode", "Current DCMT control mode.", VT_STRING);
     add_signal(caps, "motor1_target", "Motor 1 target value.", VT_INT64);
@@ -365,6 +402,9 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);
     add_signal(caps, "estop_count", "Hardware e-stop presses since boot, wrapping at 255.", VT_UINT64);
+    if ((flags & DCMT_CAP_FAULTS) != 0u) {
+        add_signal(caps, "faults", kFaultsSignalDescription, VT_UINT64);
+    }
 
     return caps;
 }
@@ -507,7 +547,7 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
             profile.level = DCMT_CAP_LEVEL_3;
             profile.flags = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
-                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE;
+                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS;
             break;
     }
 

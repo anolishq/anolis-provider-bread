@@ -64,6 +64,8 @@ Refusal refusal_for(uint8_t reason) {
             return {"UNKNOWN_OP", Status::CODE_INVALID_ARGUMENT};
         case BREAD_REFUSE_NOT_BUILT:
             return {"NOT_BUILT", Status::CODE_UNIMPLEMENTED};
+        case BREAD_REFUSE_FAULT:
+            return {"FAULT", Status::CODE_FAILED_PRECONDITION};
         default:
             // 0x80-0xFF belong to the families and none is defined yet.
             return {nullptr, Status::CODE_FAILED_PRECONDITION};

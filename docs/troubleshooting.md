@@ -273,6 +273,25 @@ command, the provider reads the board's state (one GET_STATE) to check the
 brakes. A zero command is always sent, and so is any command when that read
 fails.
 
+### Commands refused: FAULT
+
+Firmware that advertises `DCMT_CAP_FAULTS` or `RLHT_CAP_FAULTS` latches a
+fault it detects on a channel: a stalled DCMT motor, or an RLHT heater over
+temperature, not rising at full output, or with an open thermocouple. While
+one is latched the slice holds its safe state and refuses commands that could
+move or heat:
+
+```text
+DCMT SET command refused: FAULT
+```
+
+The device's `faults` signal holds the latched bits as the firmware reports
+them (`DCMT_FAULT_*`, `RLHT_FAULT_*` in bread-crumbs-contracts), from one
+GET_FAULTS when it is read. anolis polls it with the other signals, so that is
+one more query per device per poll. Fix the cause, then call
+`clear_faults`, an operator action like `clear_watchdog_trip`. A clear resumes
+nothing, so command the device again afterwards.
+
 ### A device reports FAULT: safe outputs not set
 
 At startup, and when a device comes back after I/O failures, the provider sets

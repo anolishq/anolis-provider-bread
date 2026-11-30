@@ -20,6 +20,26 @@ commit messages only.
   gains x1000 (0 to 65.535), beside `set_pid_x10`, which still sends the
   6-byte x10 form. Older firmware would read the wide form's first 6 bytes
   as x10 gains, so the function is offered only where advertised.
+- Latched faults (contracts 0.11), on firmware advertising `DCMT_CAP_FAULTS`
+  or `RLHT_CAP_FAULTS` (#217). A `faults` signal reports GET_FAULTS's bits as
+  the firmware gives them (`DCMT_FAULT_*`, `RLHT_FAULT_*`), with one GET_FAULTS
+  when the signal is asked for. anolis polls every signal by id, so under
+  anolis that is one more query per device per poll. A reply that fails,
+  carries no bits, or is not this device's GET_FAULTS reports it with
+  `QUALITY_UNKNOWN`. `clear_faults` (function 8 on both
+  families, `CATEGORY_CONFIG`, no arguments) sends CLEAR_FAULTS, an
+  operator's acknowledgement like `clear_watchdog_trip`. A command refused
+  with `BREAD_REFUSE_FAULT` now names `FAULT` instead of `0x08`. The mock
+  DCMT advertises `DCMT_CAP_FAULTS`, as encoder builds of Slice_DCMT `main`
+  do.
+- `set_setpoint` takes an optional `loop` (`position`, and `speed` where
+  `DCMT_CAP_CLOSED_LOOP_SPEED` is advertised) on DCMT firmware advertising
+  `DCMT_CAP_SETPOINT_LOOP` (contracts 0.11, #217), and sends the 5-byte
+  SET_SETPOINT, which writes only that loop's setpoints. That firmware reads
+  the 4-byte form as position setpoints only, so in `closed_speed` pass
+  `loop: speed`; without `loop` the call sends the 4-byte form as before. The
+  brake check before a nonzero setpoint reads the targets after the loop
+  byte, so a zero speed setpoint still goes out to a braked board.
 - `devices[].command_watchdog_lease` (default false) arms the command
   watchdog as a commands-only lease, on firmware that advertises
   `DCMT_CAP_WATCHDOG_LEASE` or `RLHT_CAP_WATCHDOG_LEASE` (contracts 0.11,

@@ -10,6 +10,7 @@
 #include "devices/common/inventory.hpp"
 
 extern "C" {
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/dcmt_ops.h>
 }
@@ -304,6 +305,56 @@ TEST_F(DcmtAdapterTest, ReadSignals_DefaultSet_IsCuratedSubset) {
     EXPECT_EQ(result.values.at(1).signal_id(), "motor2_value");
     EXPECT_EQ(result.values.at(2).signal_id(), "motor1_brake");
     EXPECT_EQ(result.values.at(3).signal_id(), "motor2_brake");
+}
+
+// #217: the faults signal comes from GET_FAULTS, queried only when asked for
+// on firmware advertising DCMT_CAP_FAULTS; a failed query reports it with
+// QUALITY_UNKNOWN and leaves the state signals as read.
+TEST_F(DcmtAdapterTest, ReadSignals_Faults_QueriedOnlyWhenAskedAndAdvertised) {
+    script_state_reply(make_open_loop_payload(0, 0, 0x00, 0x00));
+    transport.read_replies[BREAD_OP_GET_FAULTS] =
+        crumbs::RawFrame{DCMT_TYPE_ID, BREAD_OP_GET_FAULTS, {DCMT_FAULT_M2_STALL}};
+    const auto queried = [&] { return sent_with_opcode(transport, crumbs::kSetReplyOpcode) != nullptr; };
+    const auto fault_queries = [&] {
+        int n = 0;
+        for (const auto &[address, frame] : transport.sent_frames) {
+            n += frame.opcode == crumbs::kSetReplyOpcode && !frame.payload.empty() &&
+                 frame.payload[0] == BREAD_OP_GET_FAULTS;
+        }
+        return n;
+    };
+    ASSERT_FALSE(queried());
+
+    // Not advertised: not offered, not queried.
+    EXPECT_TRUE(read_signals(session, device, {"faults"}).values.empty());
+    EXPECT_EQ(fault_queries(), 0);
+
+    device.capability_profile.flags = DCMT_CAP_FAULTS;
+    // The default set leaves it out.
+    ASSERT_TRUE(read_signals(session, device, {}).ok);
+    EXPECT_EQ(fault_queries(), 0);
+
+    const auto asked = read_signals(session, device, {"motor1_value", "faults"});
+    ASSERT_TRUE(asked.ok) << asked.error_message;
+    ASSERT_EQ(asked.values.size(), 2u);
+    EXPECT_EQ(asked.values.at(1).signal_id(), "faults");
+    EXPECT_EQ(asked.values.at(1).value().uint64_value(), DCMT_FAULT_M2_STALL);
+    EXPECT_EQ(asked.values.at(1).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_OK);
+    EXPECT_EQ(fault_queries(), 1);
+
+    transport.read_replies.erase(BREAD_OP_GET_FAULTS);
+    const auto failed = read_signals(session, device, {"motor1_value", "faults"});
+    ASSERT_TRUE(failed.ok) << failed.error_message;
+    ASSERT_EQ(failed.values.size(), 2u);
+    EXPECT_EQ(failed.values.at(0).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_OK);
+    EXPECT_EQ(failed.values.at(1).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_UNKNOWN);
+}
+
+TEST_F(DcmtAdapterTest, BuildFrame_ClearFaults_SendsAnEmptyClear) {
+    crumbs::RawFrame frame;
+    ASSERT_TRUE(build_frame(8, {}, frame).ok);
+    EXPECT_EQ(frame.opcode, BREAD_OP_CLEAR_FAULTS);
+    EXPECT_TRUE(frame.payload.empty());
 }
 
 TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
@@ -696,6 +747,79 @@ TEST_F(DcmtAdapterTest, Call_SetSetpoint_RefusedWhileThatMotorsBrakeIsEngaged) {
     EXPECT_FALSE(result.ok);
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
     EXPECT_NE(result.error_message.find("motor1"), std::string::npos) << result.error_message;
+    EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
+}
+
+// #217: `loop` selects the 5-byte SET_SETPOINT, [loop][target1][target2];
+// without it, the 4-byte form as before. An undefined loop is refused.
+TEST_F(DcmtAdapterTest, BuildFrame_SetSetpointLoop_PutsTheLoopBeforeTheTargets) {
+    for (const auto &[name, byte] : std::initializer_list<std::pair<std::string, uint8_t>>{
+             {"position", DCMT_PID_LOOP_POSITION}, {"speed", DCMT_PID_LOOP_SPEED}}) {
+        SCOPED_TRACE(name);
+        crumbs::RawFrame frame;
+        ASSERT_TRUE(build_frame(4,
+                                make_args({{"motor1_target", make_int64_val(300)},
+                                           {"motor2_target", make_int64_val(-40)},
+                                           {"loop", make_string_val(name)}}),
+                                frame)
+                        .ok);
+        EXPECT_EQ(frame.opcode, DCMT_OP_SET_SETPOINT);
+        ASSERT_EQ(frame.payload.size(), DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN);
+        EXPECT_EQ(frame.payload[0], byte);
+        int16_t t1 = 0, t2 = 0;
+        read_i16_le(frame.payload, 1u, t1);
+        read_i16_le(frame.payload, 3u, t2);
+        EXPECT_EQ(t1, 300);
+        EXPECT_EQ(t2, -40);
+    }
+    crumbs::RawFrame bad;
+    const auto refused = build_frame(4,
+                                     make_args({{"motor1_target", make_int64_val(0)},
+                                                {"motor2_target", make_int64_val(0)},
+                                                {"loop", make_string_val("torque")}}),
+                                     bad);
+    EXPECT_FALSE(refused.ok);
+    EXPECT_EQ(refused.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+}
+
+// #217: the brake check reads the targets after the loop byte. A zero speed
+// setpoint goes out to a braked board, and a nonzero one is refused; read at
+// the 4-byte offsets, the loop byte would look like a nonzero motor 1 target.
+TEST_F(DcmtAdapterTest, Call_SetSetpointLoop_TheBrakeCheckReadsTheTargets) {
+    script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x01u, 0u));  // motor1 braked
+    const auto zero = call(session, device, 4u,
+                           make_args({{"motor1_target", make_int64_val(0)},
+                                      {"motor2_target", make_int64_val(0)},
+                                      {"loop", make_string_val("speed")}}));
+    EXPECT_TRUE(zero.ok) << zero.error_message;
+    EXPECT_NE(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
+
+    transport.sent_frames.clear();
+    const auto moving = call(session, device, 4u,
+                             make_args({{"motor1_target", make_int64_val(0)},
+                                        {"motor2_target", make_int64_val(0x0100)},
+                                        {"loop", make_string_val("speed")}}));
+    EXPECT_TRUE(moving.ok) << "motor 2 is not braked: " << moving.error_message;
+
+    transport.sent_frames.clear();
+    const auto braked = call(session, device, 4u,
+                             make_args({{"motor1_target", make_int64_val(500)},
+                                        {"motor2_target", make_int64_val(0)},
+                                        {"loop", make_string_val("speed")}}));
+    EXPECT_FALSE(braked.ok);
+    EXPECT_EQ(braked.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
+    EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
+
+    // Motor 2 braked: its target is read at offset 3, after the loop byte.
+    script_state_reply(make_closed_speed_payload(0, 0, 0, 0, 0x02u, 0u));
+    transport.sent_frames.clear();
+    const auto motor2 = call(session, device, 4u,
+                             make_args({{"motor1_target", make_int64_val(0)},
+                                        {"motor2_target", make_int64_val(0x0100)},
+                                        {"loop", make_string_val("speed")}}));
+    EXPECT_FALSE(motor2.ok);
+    EXPECT_EQ(motor2.error_code, anolis::deviceprovider::v1::Status::CODE_FAILED_PRECONDITION);
+    EXPECT_NE(motor2.error_message.find("motor2"), std::string::npos) << motor2.error_message;
     EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
 }
 

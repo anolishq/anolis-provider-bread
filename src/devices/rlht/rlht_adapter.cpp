@@ -10,9 +10,11 @@
 #include <cmath>
 #include <string>
 
+#include "devices/common/faults.hpp"
 #include "devices/common/set_confirm.hpp"
 
 extern "C" {
+#include <bread/bread_faults.h>
 #include <bread/bread_watchdog.h>
 #include <bread/rlht_ops.h>
 }
@@ -191,6 +193,9 @@ AdapterReadResult read_signals(crumbs::Session &session, const inventory::Invent
     if (has_estop_count && should_include(signal_ids, kSigEstopCount))
         vals.push_back(make_signal_value(kSigEstopCount, make_uint64_val(s.estop_count)));
 
+    // Latched faults: a second query, only when asked for (faults.hpp).
+    faults::append_signal(session, device, should_include(signal_ids, faults::kSignalId), vals);
+
     return result;
 }
 
@@ -343,6 +348,9 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
         }
         case 7:  // clear_watchdog_trip: empty payload, operator-invoked only
             frame.opcode = BREAD_OP_CLEAR_WATCHDOG_TRIP;
+            break;
+        case 8:  // clear_faults: empty payload, operator-invoked only
+            frame.opcode = BREAD_OP_CLEAR_FAULTS;
             break;
         default:
             return {false, anolis::deviceprovider::v1::Status::CODE_NOT_FOUND,
