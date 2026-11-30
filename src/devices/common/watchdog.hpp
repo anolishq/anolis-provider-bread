@@ -54,6 +54,16 @@ bool uses_lease(const inventory::InventoryDevice &device);
 crumbs::SessionStatus send_set_watchdog(crumbs::Session &session, const inventory::InventoryDevice &device);
 
 /**
+ * @brief Before CLEAR_WATCHDOG_TRIP on a leased device, re-send the lease.
+ *
+ * Under a commands-only lease CLEAR_WATCHDOG_TRIP stamps no liveness, so on a
+ * board nothing has commanded for command_watchdog_ms the trip comes straight
+ * back. SET_WATCHDOG stamps it and, on firmware with the latching trip, leaves
+ * the trip in place for the clear to release. No-op for an unleased device.
+ */
+void refresh_lease_before_clear(crumbs::Session &session, const inventory::InventoryDevice &device);
+
+/**
  * @brief Arm the device's watchdog when configured and supported; log outcome.
  *
  * No-op when `command_watchdog_ms` is 0. When configured but the capability

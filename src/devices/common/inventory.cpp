@@ -488,7 +488,7 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
             profile.level = DCMT_CAP_LEVEL_3;
             profile.flags = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
-                            DCMT_CAP_CLEAR_WATCHDOG_TRIP;
+                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE;
             break;
     }
 

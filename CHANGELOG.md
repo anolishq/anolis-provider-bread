@@ -21,10 +21,16 @@ commit messages only.
   #217). Polls then no longer feed it: only the type's actuating commands
   and SET_WATCHDOG do, so a control path that stops while polling goes on
   lets the watchdog trip. The runtime must send an actuating call more often
-  than `command_watchdog_ms`. Until the runtime's first call after arming,
-  the keepalive (#192) re-sends the lease's SET_WATCHDOG instead of polling.
-  On firmware without the capability the watchdog is armed as before, fed
-  by any traffic, with a warning.
+  than `command_watchdog_ms`, or the board trips and takes its safe state;
+  an idle machine, in MANUAL with no calls, trips too. Until the runtime's
+  first applied call after arming, the keepalive (#192) re-sends the lease's
+  SET_WATCHDOG instead of polling: a read does not end it, nor does
+  `clear_watchdog_trip`. Before `clear_watchdog_trip` the provider re-sends
+  the lease, since CLEAR_WATCHDOG_TRIP stamps no liveness under one and an
+  idle board would trip straight back. Health reports `watchdog_lease`. On
+  firmware without the capability the watchdog is armed as before, fed by
+  any traffic, with a warning. The mock DCMT now advertises
+  `DCMT_CAP_WATCHDOG_LEASE`, as Slice_DCMT `main` does.
 
 ### Changed
 

@@ -83,6 +83,16 @@ void arm_if_configured(crumbs::Session &session, const inventory::InventoryDevic
     }
 }
 
+void refresh_lease_before_clear(crumbs::Session &session, const inventory::InventoryDevice &device) {
+    if (device.command_watchdog_ms <= 0 || !capability_supported(device) || !uses_lease(device)) {
+        return;
+    }
+    if (const crumbs::SessionStatus status = send_set_watchdog(session, device); !status) {
+        logging::warning("watchdog: " + device.descriptor.device_id() + " (" + format_i2c_address(device.address) +
+                         "): refreshing the lease before the trip clear failed: " + status.message);
+    }
+}
+
 bool rearm_if_rebooted(crumbs::Session &session, const inventory::InventoryDevice &device,
                        const WatchdogStatus &status) {
     if (device.command_watchdog_ms <= 0 || !capability_supported(device) || status.armed || status.tripped) {

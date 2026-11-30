@@ -278,6 +278,28 @@ TEST(WatchdogTest, ArmSendsTheTwoByteFormWithoutTheLeaseOrItsCapability) {
     }
 }
 
+// #217: under a lease CLEAR_WATCHDOG_TRIP stamps no liveness, so the lease is
+// re-sent first; an unleased device gets nothing.
+TEST(WatchdogTest, TheLeaseIsRefreshedBeforeATripClearOnlyWhenLeased) {
+    FakeTransport transport;
+    crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});
+    ASSERT_TRUE(session.open());
+
+    auto leased = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 5000);
+    leased.command_watchdog_lease = true;
+    refresh_lease_before_clear(session, leased);
+    ASSERT_EQ(transport.sent_frames.size(), 1U);
+    EXPECT_EQ(transport.sent_frames[0].opcode, BREAD_OP_SET_WATCHDOG);
+    ASSERT_EQ(transport.sent_frames[0].payload.size(), BREAD_WATCHDOG_SET_LEASE_PAYLOAD_LEN);
+    EXPECT_EQ(transport.sent_frames[0].payload[2], BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
+
+    auto unadvertised = make_dcmt_device(DCMT_CAP_CMD_WATCHDOG, 5000);
+    unadvertised.command_watchdog_lease = true;
+    refresh_lease_before_clear(session, unadvertised);
+    refresh_lease_before_clear(session, make_dcmt_device(DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 5000));
+    EXPECT_EQ(transport.sent_frames.size(), 1U);
+}
+
 TEST(WatchdogTest, ArmIsSkippedWhenUnconfiguredOrUnsupported) {
     FakeTransport transport;
     crumbs::Session session(transport, crumbs::SessionOptions{"/dev/i2c-1", 10000u, 100u, 0});

@@ -195,6 +195,28 @@ TEST_F(KeepaliveTest, FeedsALeaseWithSetWatchdog) {
     }
 }
 
+// #217: the setting without the capability is not a lease, so the keepalive
+// polls as before; a 2-byte SET_WATCHDOG would clear a trip on firmware
+// without the latching trip.
+TEST_F(KeepaliveTest, TheLeaseSettingWithoutTheCapabilityStillPolls) {
+    auto unadvertised = make_device("dcmt0", DeviceType::Dcmt, kDcmt, DCMT_CAP_CMD_WATCHDOG, 400);
+    unadvertised.command_watchdog_lease = true;
+    const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
+    Keepalive keepalive(*session_, {unadvertised}, milliseconds{30000}, armed);
+
+    for (Clock::time_point now = armed; now <= armed + milliseconds{500}; now += milliseconds{5}) {
+        keepalive.tick(now);
+    }
+
+    const auto frames = transport_->sent_to(kDcmt);
+    ASSERT_FALSE(frames.empty());
+    for (const auto &frame : frames) {
+        EXPECT_NE(frame.opcode, BREAD_OP_SET_WATCHDOG);
+        ASSERT_FALSE(frame.payload.empty());
+        EXPECT_EQ(frame.payload[0], BREAD_OP_GET_WATCHDOG);
+    }
+}
+
 TEST_F(KeepaliveTest, FirstCallLogsTheMarginOnce) {
     const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
     Keepalive keepalive(*session_, devices_, milliseconds{30000}, armed);
