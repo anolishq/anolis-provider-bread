@@ -189,6 +189,25 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
         auto *kd2_arg = add_arg(*set_pid, "kd2_x10", VT_UINT64, "Channel 2 derivative gain x10.", true);
         kd2_arg->set_min_uint64(0);
         kd2_arg->set_max_uint64(255);
+        // The 12-byte SET_PID, u16 gains x1000 (contracts 0.11, #217), beside
+        // the x10 form. Only where advertised: older firmware would read its
+        // first 6 bytes as x10 gains.
+        if ((flags & RLHT_CAP_PID_X1000) != 0u) {
+            auto *wide =
+                add_function(caps, 9, "set_pid_x1000",
+                             "Set RLHT PID gains encoded x1000: gain = value / 1000, 0 to 65.535.", CAT_CONFIG);
+            for (const auto &[name, description] : std::initializer_list<std::pair<const char *, const char *>>{
+                     {"kp1_x1000", "Channel 1 proportional gain x1000."},
+                     {"ki1_x1000", "Channel 1 integral gain x1000."},
+                     {"kd1_x1000", "Channel 1 derivative gain x1000."},
+                     {"kp2_x1000", "Channel 2 proportional gain x1000."},
+                     {"ki2_x1000", "Channel 2 integral gain x1000."},
+                     {"kd2_x1000", "Channel 2 derivative gain x1000."}}) {
+                auto *gain = add_arg(*wide, name, VT_UINT64, description, true);
+                gain->set_min_uint64(0);
+                gain->set_max_uint64(UINT16_MAX);
+            }
+        }
     }
 
     if ((flags & RLHT_CAP_PERIOD_CONTROL) != 0u) {
