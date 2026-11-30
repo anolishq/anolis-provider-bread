@@ -116,9 +116,15 @@ void arm_if_configured(crumbs::Session &session, const inventory::InventoryDevic
 bool rearm_if_rebooted(crumbs::Session &session, const inventory::InventoryDevice &device,
                        const WatchdogStatus &status);
 
-/** @brief Query the device's watchdog status over the bus. */
+/**
+ * @brief Query the device's watchdog status over the bus.
+ *
+ * @p side sends it as a side query (Session::query_read_side), for a read
+ * that follows a successful read or call of the same device: its failure
+ * then arms no recovery (#265).
+ */
 crumbs::SessionStatus query_status(crumbs::Session &session, const inventory::InventoryDevice &device,
-                                   WatchdogStatus &out);
+                                   WatchdogStatus &out, bool side = false);
 
 /** @brief What reading the status back after a trip clear found. */
 enum class ClearReadback {

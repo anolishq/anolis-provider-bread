@@ -810,6 +810,12 @@ TEST_F(RlhtAdapterTest, ReadSignals_Faults_AnUnreadableReplyIsUnknown) {
     const SignalValue *missing = faults_of({"faults"});
     ASSERT_NE(missing, nullptr);
     EXPECT_EQ(missing->quality(), SignalValue::QUALITY_UNKNOWN);
+    EXPECT_EQ(missing->value().uint64_value(), 0u);
+    // #265: GET_FAULTS is a side query, so its failure arms no recovery with
+    // the next good read, which would re-drive the safe outputs mid-run.
+    EXPECT_FALSE(session.last_op_failed(0x08));
+    ASSERT_TRUE(read_signals(session, device, {"mode"}).ok);
+    EXPECT_FALSE(session.recovery_pending(0x08));
 }
 
 TEST_F(RlhtAdapterTest, ReadSignals_FaultsAndBuildFrame_ClearFaults) {

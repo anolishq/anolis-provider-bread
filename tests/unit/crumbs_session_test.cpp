@@ -400,10 +400,12 @@ TEST(CrumbsSessionRecovery, ASideQueryFailureArmsNoRecovery) {
     // A side success does not end an outage either.
     transport.send_actions.push_back(SessionStatus::failure(SessionErrorCode::WriteFailed, "NACK"));
     EXPECT_FALSE(session.send(0x14u, frame));
+    const uint64_t ok_before = session.stats_for(0x14u).ok;
     transport.read_actions.push_back({SessionStatus::success(), RawFrame{0x01, 0x7A, {0x00}}});
     ASSERT_TRUE(session.query_read_side(0x14u, 0x7Au, reply));
     EXPECT_TRUE(session.last_op_failed(0x14u));
     EXPECT_FALSE(session.recovery_pending(0x14u));
+    EXPECT_EQ(session.stats_for(0x14u).ok, ok_before + 1) << "a side success counts in the stats";
 }
 
 TEST(CrumbsSessionRecovery, SuccessAfterFailureSetsRecoveryOnce) {

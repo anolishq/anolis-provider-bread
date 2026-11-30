@@ -91,15 +91,18 @@ commit messages only.
 
 ### Fixed
 
-- A failed operation inside the safe-output pass no longer makes the next
-  read or call run the pass again (#265). One failed step followed by a
-  successful one armed a recovery, and the recovery's pass then ran after the
-  runtime's own next command, undoing it while the call answered OK. The pass
-  now consumes a recovery it armed itself; one pending before it, or a
-  failure on its last step, still stands. The session also gains side
-  queries, for a query sent after a successful read of the same device: they
-  count in the stats but neither mark the address failed nor arm a recovery,
-  since the device has just answered.
+- A failed operation inside the safe-output pass, or a failed side query,
+  no longer makes the next read or call run the safe-output pass again (#265).
+  Any success after a failure armed a recovery, and the recovery's pass ran
+  after the runtime's next command, undoing it while the call answered OK.
+  The pass now consumes a recovery it armed itself; one pending before it
+  stands. Side queries, sent after a successful read or call of the same
+  device, count in the stats but neither mark the address failed nor arm a
+  recovery: GET_FAULTS, the DCMT brake check's GET_STATE before a motor
+  command, and the watchdog status refresh. A failure on the pass's last
+  step still leaves the address failed, so the next success, usually the
+  runtime's next call, re-drives a board whose outputs did not get set, after
+  that call.
 
 - On RLHT firmware advertising `RLHT_CAP_SETPOINT_LIMITS` (contracts 0.11,
   Slice_RLHT `main`), the safe-output sequence's zero `set_setpoints` is

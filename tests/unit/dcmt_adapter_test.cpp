@@ -823,6 +823,19 @@ TEST_F(DcmtAdapterTest, Call_SetSetpointLoop_TheBrakeCheckReadsTheTargets) {
     EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SETPOINT), nullptr);
 }
 
+// #265: the brake check's GET_STATE is a side query. When it fails the
+// command still goes out, and its success must not arm a recovery, whose
+// safe-output pass would then undo the command the call just answered OK.
+TEST_F(DcmtAdapterTest, Call_SetOpenLoop_AFailedBrakeCheckArmsNoRecovery) {
+    transport.read_replies.erase(DCMT_OP_GET_STATE);  // the brake read fails
+    const auto result =
+        call(session, device, 1u, make_args({{"motor1_pwm", make_int64_val(200)}, {"motor2_pwm", make_int64_val(0)}}));
+    EXPECT_TRUE(result.ok) << result.error_message;
+    EXPECT_NE(sent_with_opcode(transport, DCMT_OP_SET_OPEN_LOOP), nullptr);
+    EXPECT_FALSE(session.last_op_failed(0x09));
+    EXPECT_FALSE(session.recovery_pending(0x09)) << "a failed brake check armed a recovery";
+}
+
 TEST_F(DcmtAdapterTest, Call_SetOpenLoop_ZeroIsSentWhileBraked) {
     // A stop must always go out: safe states and mode hooks send zeros.
     script_state_reply(make_open_loop_payload(0, 0, 0x03u, 0u));
