@@ -13,6 +13,31 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-01
+
+0.15.0 is a minor release because it breaks compatibility: it builds against
+bread-crumbs-contracts 0.15.0 and speaks DCMT module major 5 (one control mode
+per motor), so it refuses DCMT firmware of any other major. While the provider
+is 0.x, that takes the minor bump.
+
+Upgrade notes for operators:
+
+- **Flash the DCMT firmware and deploy this provider together.** Use Slice_DCMT
+  built against contracts 0.15 (module major 5): today that is the
+  `feat/per-motor-modes` branch (f594f68), until it merges to `main`, which is
+  still major 4. This provider refuses major-4
+  firmware, and 0.14.0 refuses major 5; until both move, the DCMT is reported
+  missing. RLHT is unchanged at module major 1.
+- **`set_mode` is unchanged** and sets both motors, so mode hooks and safe
+  states keep working. Its allowed modes are those both motors can run, so on a
+  build with one encoder it offers `open_loop` only; set one motor's mode with
+  the new `set_motor_modes`, offered where a motor can close a loop.
+- **A motor runs a closed loop only with its encoder bit.** The firmware
+  advertises each motor's encoder (`DCMT_CAP_ENCODER_Mn`); a motor without one
+  is offered open loop only.
+- **`set_open_loop` to a motor in a closed loop must send 0 for it**; the
+  firmware refuses a nonzero PWM there as `WRONG_MODE`, applying neither motor.
+
 ### Changed
 
 - **Breaking, DCMT module major 5** (bread-crumbs-contracts 0.15.0,
