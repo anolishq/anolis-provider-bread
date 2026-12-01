@@ -592,7 +592,9 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
     switch (type) {
         case DeviceType::Rlht:
             profile.level = RLHT_CAP_LEVEL_1;
-            profile.flags = RLHT_CAP_BASELINE_FLAGS;
+            // The x1000 SET_PID, as Slice_RLHT main advertises, so a tree that
+            // sets its gains with set_pid_x1000 runs against the mock.
+            profile.flags = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_PID_X1000;
             break;
         case DeviceType::Dcmt:
             profile.level = DCMT_CAP_LEVEL_3;
