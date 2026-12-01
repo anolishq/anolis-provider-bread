@@ -413,7 +413,8 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     if ((flags & DCMT_CAP_SPEED_FEEDFORWARD) != 0u && any_speed) {
         auto *ff = add_function(caps, 10, "set_speed_ff",
                                 "Set the speed loop's feedforward per motor: pwm = sign(target) x static + "
-                                "target / rpm_per_pwm + a PI trim bounded to +-trim.",
+                                "target / rpm_per_pwm + a PI trim bounded to +-trim. The firmware keeps it in "
+                                "RAM only: send it again after every boot.",
                                 CAT_CONFIG);
         for (const char *motor : {"1", "2"}) {
             auto *stat = add_arg(*ff, std::format("static{}", motor), VT_UINT64,
