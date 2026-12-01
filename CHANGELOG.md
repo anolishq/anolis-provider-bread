@@ -13,6 +13,36 @@ commit messages only.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking, DCMT module major 5** (bread-crumbs-contracts 0.15.0,
+  feastorg/bread-crumbs-contracts#88): each motor has its own control mode,
+  so one motor can run a closed loop while the other stays open loop. The
+  provider accepts only DCMT firmware built against contracts 0.15 or later
+  and refuses major 4; flash the DCMT firmware and deploy this provider
+  together. RLHT is unchanged.
+  - GET_STATE is 20 bytes with `mode1` and `mode2`. Each motor's
+    `motorN_value` and `motorN_target` follow its own mode: PWM in open loop,
+    the encoder count or speed in a closed loop, the target from
+    GET_SETPOINTS only for a motor in a closed loop. New signals
+    `motor1_mode` and `motor2_mode`; `mode` reads the common mode, or `mixed`
+    while they differ. The GET_SETPOINTS cache keys on both modes.
+  - `set_mode` sends the 2-byte SET_MODE with its `mode` for both motors, so
+    existing mode hooks and safe states work unchanged. New
+    `set_motor_modes` (function 9, `CATEGORY_CONFIG`), offered where a motor
+    can close a loop, sends `motor1_mode` and `motor2_mode`, both required.
+  - A motor may run a closed loop only where the firmware has the loop and
+    that motor's `DCMT_CAP_ENCODER_Mn` is set. `set_motor_modes`' allowed
+    values follow that per motor, and `set_mode`'s `mode` lists the loops both
+    motors can run. With no motor able to close a loop, `set_setpoint`, the
+    PID functions and `set_motor_modes` are not offered. `encoders: false`
+    still refuses any closed mode, on either motor.
+  - The mock DCMT advertises both encoders and runs as an ideal plant: it
+    keeps SET_SETPOINT's setpoints, reports a closed-loop motor at its
+    setpoint, and refuses a nonzero PWM for a closed-loop motor.
+  - Firmware refuses a nonzero `set_open_loop` PWM for a motor in a closed
+    loop as `WRONG_MODE`, applying neither.
+
 ## [0.14.0] - 2026-11-30
 
 0.14.0 is a minor release because it breaks compatibility: it builds against

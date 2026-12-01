@@ -41,9 +41,10 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
     EXPECT_EQ(inventory_devices[1].descriptor.type_id(), "bread.dcmt");
 
     EXPECT_EQ(inventory_devices[0].capabilities.functions_size(), 6);
-    // The seeded DCMT advertises closed-loop speed and latched faults, so it also
-    // gets set_speed_pid_x1000 and clear_faults.
-    EXPECT_EQ(inventory_devices[1].capabilities.functions_size(), 8);
+    // The seeded DCMT advertises closed-loop speed, latched faults and both
+    // encoders, so it also gets set_speed_pid_x1000, clear_faults and
+    // set_motor_modes.
+    EXPECT_EQ(inventory_devices[1].capabilities.functions_size(), 9);
     EXPECT_TRUE(inventory::signal_exists(inventory_devices[0], "t1_c"));
     EXPECT_TRUE(inventory::signal_exists(inventory_devices[1], "motor1_value"));
     EXPECT_TRUE(inventory::function_exists(inventory_devices[0], 1, ""));
@@ -99,6 +100,14 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
     EXPECT_EQ(set_open_loop->args(1).name(), "motor2_pwm");
     EXPECT_EQ(set_open_loop->args(1).min_int64(), -255);
     EXPECT_EQ(set_open_loop->args(1).max_int64(), 255);
+
+    // The mock DCMT advertises both encoders, so both motors can close a loop.
+    const auto *set_motor_modes = find_fn(dcmt_caps, "set_motor_modes");
+    ASSERT_NE(set_motor_modes, nullptr);
+    ASSERT_EQ(set_motor_modes->args_size(), 2);
+    for (const auto &arg : set_motor_modes->args()) {
+        EXPECT_EQ(arg.allowed_values_size(), 3) << arg.name();
+    }
 
     const auto *set_setpoint = find_fn(dcmt_caps, "set_setpoint");
     ASSERT_NE(set_setpoint, nullptr);

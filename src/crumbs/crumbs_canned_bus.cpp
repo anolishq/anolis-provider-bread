@@ -15,6 +15,7 @@
 extern "C" {
 #include <bread/bread_caps.h>
 #include <bread/bread_faults.h>
+#include <bread/bread_refuse.h>
 #include <bread/bread_watchdog.h>
 #include <bread/dcmt_ops.h>
 #include <bread/rlht_ops.h>
@@ -80,18 +81,26 @@ std::vector<uint8_t> CrumbsCannedBus::build_rlht_state_payload(const DeviceState
 }
 
 // DCMT GET_STATE: the mode and open-loop PWM the device holds, brakes
-// released, no e-stop presses. 19 bytes, DCMT_STATE_FIXED_LEN (module major
-// 4), matching dcmt_adapter.cpp parse_state. Seeded driving both motors.
+// released, no e-stop presses. 20 bytes, DCMT_STATE_FIXED_LEN (module major
+// 5: one mode per motor), matching dcmt_adapter.cpp parse_state. Seeded
+// driving both motors.
 std::vector<uint8_t> CrumbsCannedBus::build_dcmt_state_payload(const DeviceState &dev) {
     std::vector<uint8_t> p;
-    append_u8(p, dev.dcmt_mode);
+    append_u8(p, dev.dcmt_mode1);
+    append_u8(p, dev.dcmt_mode2);
     append_u8(p, 0);  // flags: no e-stop, brakes released, no fault
     append_i16_le(p, dev.dcmt_m1_pwm);
     append_i16_le(p, dev.dcmt_m2_pwm);
-    append_u32_le(p, 0);  // pos1
-    append_u32_le(p, 0);  // pos2
-    append_i16_le(p, BREAD_INVALID_I16);
-    append_i16_le(p, BREAD_INVALID_I16);
+    // A motor in a closed loop is at its setpoint; a speed is reported only
+    // in closed speed, as the firmware does.
+    const auto pos = [](uint8_t mode, int32_t sp) { return mode == DCMT_MODE_CLOSED_POSITION ? sp : 0; };
+    const auto spd = [](uint8_t mode, int16_t sp) {
+        return mode == DCMT_MODE_CLOSED_SPEED ? sp : static_cast<int16_t>(BREAD_INVALID_I16);
+    };
+    append_u32_le(p, static_cast<uint32_t>(pos(dev.dcmt_mode1, dev.dcmt_pos_sp1)));
+    append_u32_le(p, static_cast<uint32_t>(pos(dev.dcmt_mode2, dev.dcmt_pos_sp2)));
+    append_i16_le(p, spd(dev.dcmt_mode1, dev.dcmt_spd_sp1));
+    append_i16_le(p, spd(dev.dcmt_mode2, dev.dcmt_spd_sp2));
     append_u8(p, 0);  // estop_count
     return p;
 }
@@ -192,6 +201,14 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
     }
     uint8_t status = CRUMBS_ACK_APPLIED;
     uint8_t reason = 0;
+    // Module major 5: a nonzero PWM for a motor in a closed loop refuses the
+    // frame, applying neither.
+    if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_OPEN_LOOP && message.data_len >= 4 &&
+        ((dev.dcmt_mode1 != DCMT_MODE_OPEN_LOOP && read_i16_le(message.data) != 0) ||
+         (dev.dcmt_mode2 != DCMT_MODE_OPEN_LOOP && read_i16_le(message.data + 2) != 0))) {
+        status = CRUMBS_ACK_REFUSED;
+        reason = BREAD_REFUSE_WRONG_MODE;
+    }
     if (!dev.next_outcomes.empty()) {
         status = dev.next_outcomes.front().first;
         reason = dev.next_outcomes.front().second;
@@ -208,8 +225,22 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
     if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_OPEN_LOOP && message.data_len >= 4) {
         dev.dcmt_m1_pwm = read_i16_le(message.data);
         dev.dcmt_m2_pwm = read_i16_le(message.data + 2);
-    } else if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_MODE && message.data_len >= 1) {
-        dev.dcmt_mode = message.data[0];
+    } else if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_SETPOINT &&
+               message.data_len == DCMT_SET_SETPOINT_PAYLOAD_LEN) {
+        dcmt_set_setpoint_t setpoint{};
+        if (dcmt_parse_set_setpoint_payload(message.data, message.data_len, &setpoint) == 0) {
+            if (setpoint.loop == DCMT_PID_LOOP_POSITION) {
+                dev.dcmt_pos_sp1 = setpoint.target1;
+                dev.dcmt_pos_sp2 = setpoint.target2;
+            } else {
+                dev.dcmt_spd_sp1 = static_cast<int16_t>(setpoint.target1);
+                dev.dcmt_spd_sp2 = static_cast<int16_t>(setpoint.target2);
+            }
+        }
+    } else if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_MODE &&
+               message.data_len == DCMT_SET_MODE_PAYLOAD_LEN) {
+        dev.dcmt_mode1 = message.data[0];
+        dev.dcmt_mode2 = message.data[1];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_MODE && message.data_len >= 1) {
         dev.rlht_mode = message.data[0];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4) {
@@ -262,7 +293,10 @@ I2cStatus CrumbsCannedBus::emit_reply(uint8_t address, uint8_t *rx_data, size_t 
     } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_STATE) {
         payload = build_dcmt_state_payload(dev);
     } else if (dev.type_id == DCMT_TYPE_ID && dev.pending_reply_opcode == DCMT_OP_GET_SETPOINTS) {
-        payload.assign(DCMT_SETPOINTS_FIXED_LEN, 0);  // both loops' setpoints at 0
+        append_u32_le(payload, static_cast<uint32_t>(dev.dcmt_pos_sp1));
+        append_u32_le(payload, static_cast<uint32_t>(dev.dcmt_pos_sp2));
+        append_i16_le(payload, dev.dcmt_spd_sp1);
+        append_i16_le(payload, dev.dcmt_spd_sp2);
     } else if (dev.pending_reply_opcode == BREAD_OP_GET_FAULTS) {
         payload = {dev.faults};
     } else if (dev.pending_reply_opcode == BREAD_OP_GET_WATCHDOG) {
