@@ -23,9 +23,10 @@ is 0.x, that takes the minor bump.
 Upgrade notes for operators:
 
 - **Flash the DCMT firmware and deploy this provider together.** Use Slice_DCMT
-  built against contracts 0.15 (module major 5): today that is the
-  `feat/per-motor-modes` branch (f594f68), until it merges to `main`, which is
-  still major 4. This provider refuses major-4
+  built against contracts 0.15 (module major 5): `main` at f036781 or later
+  (feastorg/Slice_DCMT#132). Earlier `main` is major 4, and the
+  `feat/per-motor-modes` commit f594f68 pins contracts `^0.14.0` and does not
+  build on its own. This provider refuses major-4
   firmware, and 0.14.0 refuses major 5; until both move, the DCMT is reported
   missing. RLHT is unchanged at module major 1.
 - **`set_mode` is unchanged** and sets both motors, so mode hooks and safe
