@@ -27,8 +27,9 @@ Upgrade notes for operators:
   firmware, and 0.14.0 refuses major 5; until both move, the DCMT is reported
   missing. RLHT is unchanged at module major 1.
 - **`set_mode` is unchanged** and sets both motors, so mode hooks and safe
-  states keep working. Set one motor's mode with the new `set_motor_modes`,
-  offered where a motor can close a loop.
+  states keep working. Its allowed modes are those both motors can run, so on a
+  build with one encoder it offers `open_loop` only; set one motor's mode with
+  the new `set_motor_modes`, offered where a motor can close a loop.
 - **A motor runs a closed loop only with its encoder bit.** The firmware
   advertises each motor's encoder (`DCMT_CAP_ENCODER_Mn`); a motor without one
   is offered open loop only.
