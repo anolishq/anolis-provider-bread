@@ -944,11 +944,11 @@ TEST_F(DcmtAdapterTest, ReadSignals_MixedModes_EachMotorByItsOwnMode) {
     EXPECT_EQ(by_id.at("motor2_value").value().int64_value(), 95);
 
     // A mode byte that is no mode, on either motor, is a malformed reply.
-    for (const auto &[m1, m2] :
+    for (const auto &[bad1, bad2] :
          std::initializer_list<std::pair<uint8_t, int>>{{0x7F, DCMT_MODE_OPEN_LOOP}, {DCMT_MODE_OPEN_LOOP, 0x7F}}) {
-        script_state_reply(make_state_payload(m1, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0, BREAD_INVALID_I16,
-                                              BREAD_INVALID_I16, 0x00, 0x00, 0, m2));
-        EXPECT_FALSE(read_signals(session, device, {"mode"}).ok) << int(m1) << "/" << m2;
+        script_state_reply(make_state_payload(bad1, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0, BREAD_INVALID_I16,
+                                              BREAD_INVALID_I16, 0x00, 0x00, 0, bad2));
+        EXPECT_FALSE(read_signals(session, device, {"mode"}).ok) << int(bad1) << "/" << bad2;
     }
 
     // A pump-only read in mixed modes sends no GET_SETPOINTS.
