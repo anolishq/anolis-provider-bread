@@ -40,7 +40,6 @@ commit messages only.
   - The mock DCMT advertises both encoders and runs as an ideal plant: it
     keeps SET_SETPOINT's setpoints, reports a closed-loop motor at its
     setpoint, and refuses a nonzero PWM for a closed-loop motor.
-  - The mock RLHT advertises `RLHT_CAP_PID_X1000`, as Slice_RLHT main does.
   - Firmware refuses a nonzero `set_open_loop` PWM for a motor in a closed
     loop as `WRONG_MODE`, applying neither.
 
