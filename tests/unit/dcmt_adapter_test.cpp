@@ -1058,6 +1058,57 @@ TEST_F(DcmtAdapterTest, BuildFrame_SetSetpoint_LoopRequiredAndTargetsBoundedPerL
               anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
 }
 
+// SET_SPEED_FF (function 10): the six fields as the contracts' own
+// dcmt_send_set_speed_ff encodes them, byte for byte; values past a field's
+// width are refused before anything is sent.
+TEST_F(DcmtAdapterTest, Call_SetSpeedFf_SendsTheContractsPayload) {
+    struct Capture {
+        std::vector<uint8_t> bytes;
+    } capture;
+    crumbs_context_t ctx{};
+    crumbs_init(&ctx, CRUMBS_ROLE_CONTROLLER, 0);
+    crumbs_device_t dev{};
+    dev.ctx = &ctx;
+    dev.addr = 0x09;
+    dev.io = &capture;
+    dev.write_fn = [](void *user, uint8_t, const uint8_t *data, size_t len) -> int {
+        static_cast<Capture *>(user)->bytes.assign(data, data + len);
+        return 0;
+    };
+    ASSERT_EQ(dcmt_send_set_speed_ff(&dev, 0, 1494, 20, 7, 65535, 255), 0);
+    crumbs_message_t expected{};
+    ASSERT_EQ(crumbs_decode_message(capture.bytes.data(), capture.bytes.size(), &expected, nullptr), 0);
+
+    const auto args = [](uint64_t static1, uint64_t slope1, uint64_t trim1, uint64_t static2, uint64_t slope2,
+                         uint64_t trim2) {
+        return make_args({{"static1", make_uint64_val(static1)},
+                          {"rpm_per_pwm1_x1000", make_uint64_val(slope1)},
+                          {"trim1", make_uint64_val(trim1)},
+                          {"static2", make_uint64_val(static2)},
+                          {"rpm_per_pwm2_x1000", make_uint64_val(slope2)},
+                          {"trim2", make_uint64_val(trim2)}});
+    };
+    const auto result = call(session, device, 10u, args(0, 1494, 20, 7, 65535, 255));
+    ASSERT_TRUE(result.ok) << result.error_message;
+    const crumbs::RawFrame *sent = sent_with_opcode(transport, DCMT_OP_SET_SPEED_FF);
+    ASSERT_NE(sent, nullptr);
+    ASSERT_EQ(sent->payload.size(), DCMT_SET_SPEED_FF_PAYLOAD_LEN);
+    EXPECT_EQ(sent->payload, std::vector<uint8_t>(expected.data, expected.data + expected.data_len));
+
+    transport.sent_frames.clear();
+    for (const auto &bad : {args(256, 0, 0, 0, 0, 0), args(0, 65536, 0, 0, 0, 0), args(0, 0, 256, 0, 0, 0),
+                            args(0, 0, 0, 256, 0, 0), args(0, 0, 0, 0, 65536, 0), args(0, 0, 0, 0, 0, 256)}) {
+        const auto refused = call(session, device, 10u, bad);
+        EXPECT_FALSE(refused.ok);
+        EXPECT_EQ(refused.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+    }
+    ValueMap missing = args(0, 0, 0, 0, 0, 0);
+    missing.erase("trim2");
+    EXPECT_EQ(call(session, device, 10u, missing).error_code,
+              anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+    EXPECT_EQ(sent_with_opcode(transport, DCMT_OP_SET_SPEED_FF), nullptr);
+}
+
 // The contracts' own SET_PID helper, run through a capturing write_fn, gives
 // the reference payload the provider's frame must match byte for byte.
 std::vector<uint8_t> contracts_set_pid_payload(uint8_t loop, uint16_t kp1, uint16_t ki1, uint16_t kd1, uint16_t kp2,

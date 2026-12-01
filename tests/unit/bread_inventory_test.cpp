@@ -362,6 +362,32 @@ TEST(BreadInventoryTest, DcmtSetModeAllowsEachMotorsLoops) {
     }
 }
 
+// set_speed_ff (10) only where the firmware has feedforward and some motor
+// can run the speed loop; CONFIG, six required args with their field widths.
+TEST(BreadInventoryTest, DcmtSpeedFfOfferedOnlyWithTheCapAndASpeedLoop) {
+    const uint32_t speed_m1 = DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_ENCODER_M1;
+    EXPECT_EQ(find_function(queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | speed_m1), "set_speed_ff"),
+              nullptr)
+        << "no feedforward cap";
+    EXPECT_EQ(find_function(queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_SPEED |
+                                                                 DCMT_CAP_SPEED_FEEDFORWARD),
+                            "set_speed_ff"),
+              nullptr)
+        << "no motor can run the speed loop";
+    const InventoryDevice dcmt =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | speed_m1 | DCMT_CAP_SPEED_FEEDFORWARD);
+    const auto *ff = find_function(dcmt, "set_speed_ff");
+    ASSERT_NE(ff, nullptr);
+    EXPECT_EQ(ff->function_id(), 10u);
+    EXPECT_EQ(ff->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
+    ASSERT_EQ(ff->args_size(), 6);
+    for (const auto &arg : ff->args()) {
+        EXPECT_TRUE(arg.required()) << arg.name();
+        EXPECT_TRUE(arg.has_min_uint64()) << arg.name();
+        EXPECT_EQ(arg.max_uint64(), arg.name().starts_with("rpm_per_pwm") ? 65535u : 255u) << arg.name();
+    }
+}
+
 TEST(BreadInventoryTest, ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps) {
     struct Case {
         DeviceType type;
