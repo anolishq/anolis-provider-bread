@@ -24,8 +24,12 @@ Upgrade notes:
   `DCMT_CAP_SPEED_FEEDFORWARD`, which Slice_DCMT `main` (f036781 or later)
   does in its speed-loop builds. The firmware keeps the values in RAM only,
   so a controller sends them after every boot.
-- The mock RLHT now offers functions 7 to 9, so a check written against the
-  mock that expected them absent needs updating.
+- The mocks changed, which a check written against them may notice:
+  - the mock DCMT offers 10 functions, `set_speed_ff` among them;
+  - the mock RLHT offers functions 7 to 9 and a `faults` signal, and its
+    `set_confirmation` health reads `acknowledged` (was `delivery_only`);
+  - a mock RLHT configured with `command_watchdog_ms` now arms its command
+    watchdog, where it used to log that it would not.
 
 ### Added
 

@@ -176,10 +176,10 @@ The device is still added to the inventory. The impact depends on the device typ
 
 | Device | Baseline flags | Practical impact |
 |--------|----------------|-----------------|
-| RLHT | Mode, setpoint, PID, period, TC select and open-duty control only | `clear_watchdog_trip` and the `estop_count` signal absent from `DescribeDevice`; the command watchdog is not armed |
+| RLHT | Mode, setpoint, PID, period, TC select and open-duty control only | `clear_watchdog_trip`, `clear_faults`, `set_pid_x1000` and the `estop_count` and `faults` signals absent from `DescribeDevice`; the command watchdog is not armed |
 | DCMT | `OPEN_LOOP \| BRAKE_CONTROL` only | Closed-loop control functions absent from `DescribeDevice`; the command watchdog is not armed |
 
-For DCMT, falling back to baseline offers `set_open_loop`, `set_brake` and `set_mode` (`open_loop` only). `set_setpoint`, the closed-loop modes, `set_pid_x1000`, `set_speed_pid_x1000` and `clear_watchdog_trip` are absent until the provider restarts and its caps query succeeds.
+For DCMT, falling back to baseline offers `set_open_loop`, `set_brake` and `set_mode` (`open_loop` only). `set_setpoint`, `set_motor_modes`, the closed-loop modes, `set_pid_x1000`, `set_speed_pid_x1000`, `set_speed_ff`, `clear_watchdog_trip` and `clear_faults` are absent until the provider restarts and its caps query succeeds.
 
 Neither baseline carries the `REFUSES` flag, so on firmware with CRUMBS 1600 or later the device health metric `set_confirmation` reads `delivery_only` instead of `acknowledged`.
 
