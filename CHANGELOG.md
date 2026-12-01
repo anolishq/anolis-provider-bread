@@ -13,6 +13,20 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-01
+
+A minor release: one new DCMT function and a fuller mock RLHT. It works with
+the same firmware as 0.15.0 (DCMT module major 5).
+
+Upgrade notes:
+
+- `set_speed_ff` is offered only where the DCMT firmware advertises
+  `DCMT_CAP_SPEED_FEEDFORWARD`, which Slice_DCMT `main` (f036781 or later)
+  does in its speed-loop builds. The firmware keeps the values in RAM only,
+  so a controller sends them after every boot.
+- The mock RLHT now offers functions 7 to 9, so a check written against the
+  mock that expected them absent needs updating.
+
 ### Added
 
 - DCMT `set_speed_ff` (function 10, `CATEGORY_CONFIG`): the speed loop's
