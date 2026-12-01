@@ -13,6 +13,15 @@ commit messages only.
 
 ## [Unreleased]
 
+### Changed
+
+- The mock RLHT offers Slice_RLHT main's functions: it advertises the
+  latching command watchdog, latched faults and the x1000 SET_PID, so
+  `clear_watchdog_trip` (7), `clear_faults` (8) and `set_pid_x1000` (9) are
+  offered and a tree that sets heater gains with `set_pid_x1000` runs against
+  the mock. Function ids stay contiguous, as conformance's per-type numbering
+  wants.
+
 ## [0.15.0] - 2026-12-01
 
 0.15.0 is a minor release because it breaks compatibility: it builds against

@@ -159,10 +159,14 @@ TEST(BreadProviderRuntimeTest, ClearWatchdogTripCallableOnlyWhereAdvertised) {
     // cached, so health still leaves the watchdog keys out.
     EXPECT_EQ(rt.device_health("dcmt0").metrics.count("watchdog_tripped"), 0U);
 
-    // The seeded RLHT is baseline (no watchdog caps): not offered, and its id is
-    // rejected rather than sent.
-    EXPECT_FALSE(rt.resolve_function_id("rlht0", "clear_watchdog_trip").has_value());
-    EXPECT_EQ(rt.call("rlht0", 7, {}).error_code, adpp::Status::CODE_NOT_FOUND);
+    // The seeded RLHT models Slice_RLHT main's latching watchdog too: the clear
+    // is function 7 there and goes through. A device without the caps is the
+    // inventory tests' (ClearWatchdogTripOfferedOnlyWithBothWatchdogCaps).
+    const auto rlht_id = rt.resolve_function_id("rlht0", "clear_watchdog_trip");
+    ASSERT_TRUE(rlht_id.has_value());
+    EXPECT_EQ(*rlht_id, 7u);
+    const auto rlht_cleared = rt.call("rlht0", *rlht_id, {});
+    EXPECT_TRUE(rlht_cleared.ok) << rlht_cleared.error_message;
 }
 
 // #190: the boards are fed from arming until the runtime's first read or call
@@ -310,7 +314,14 @@ TEST(BreadProviderRuntimeTest, ClearFaultsIsOfferedAndTheFaultsSignalReads) {
     ASSERT_TRUE(read.ok) << read.error_message;
     ASSERT_EQ(read.values.size(), 1u);
     EXPECT_EQ(read.values.at(0).value().uint64_value(), 0u);
-    EXPECT_FALSE(rt.resolve_function_id("rlht0", "clear_faults").has_value());  // baseline RLHT has none
+    // The seeded RLHT advertises latched faults as Slice_RLHT main does.
+    const auto rlht_clear = rt.resolve_function_id("rlht0", "clear_faults");
+    ASSERT_TRUE(rlht_clear.has_value());
+    EXPECT_EQ(*rlht_clear, 8u);
+    EXPECT_TRUE(rt.call("rlht0", *rlht_clear, {}).ok);
+    const auto rlht_read = rt.read("rlht0", {"faults"});
+    ASSERT_TRUE(rlht_read.ok) << rlht_read.error_message;
+    EXPECT_EQ(rlht_read.values.at(0).value().uint64_value(), 0u);
     anolis_provider_bread::runtime::reset();
 }
 
