@@ -81,19 +81,21 @@ static void append_u32_le(std::vector<uint8_t> &p, uint32_t v) {
     append_u16_le(p, static_cast<uint16_t>(v >> 16));
 }
 
-// The 19-byte module-major-4 GET_STATE. `sp1`/`sp2` are kept for the
+// The 20-byte module-major-5 GET_STATE: both motors in `mode` unless
+// `mode2` names motor 2's. `sp1`/`sp2` are kept for the
 // callers' readability but are not on the wire: the setpoints are in
 // GET_SETPOINTS (script_setpoints_reply). `brakes` bit 0/1 and `estop` map to
 // DCMT_FLAG_BRAKE1/BRAKE2 and DCMT_FLAG_ESTOP.
 static std::vector<uint8_t> make_state_payload(uint8_t mode, int16_t m1_pwm, int16_t m2_pwm, int16_t /*sp1*/,
                                                int16_t /*sp2*/, int32_t pos1, int32_t pos2, int16_t spd1, int16_t spd2,
-                                               uint8_t brakes, uint8_t estop, uint8_t estop_count = 0) {
+                                               uint8_t brakes, uint8_t estop, uint8_t estop_count = 0, int mode2 = -1) {
     uint8_t flags = 0;
     if ((brakes & 0x01u) != 0u) flags |= DCMT_FLAG_BRAKE1;
     if ((brakes & 0x02u) != 0u) flags |= DCMT_FLAG_BRAKE2;
     if (estop != 0u) flags |= DCMT_FLAG_ESTOP;
     std::vector<uint8_t> p;
     append_u8(p, mode);
+    append_u8(p, mode2 < 0 ? mode : static_cast<uint8_t>(mode2));
     append_u8(p, flags);
     append_i16_le(p, m1_pwm);
     append_i16_le(p, m2_pwm);
@@ -311,7 +313,7 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
     }
     {
         std::vector<uint8_t> faulted = make_closed_position_payload(0, 0, 70000, -70000, 0x00, 0x00);
-        faulted[1] = DCMT_FLAG_FAULT;
+        faulted[2] = DCMT_FLAG_FAULT;  // [mode1][mode2][flags]
         script_state_reply(faulted);
         const int held = setpoint_queries();
         ASSERT_TRUE(read_signals(session, device, targets).ok);
@@ -339,6 +341,12 @@ TEST_F(DcmtAdapterTest, ReadSignals_ClosedLoopTargets_FromCachedGetSetpoints) {
     EXPECT_EQ(speed.values.at(0).value().int64_value(), 11);
     EXPECT_EQ(speed.values.at(1).value().int64_value(), 22);
     EXPECT_EQ(setpoint_queries(), n + 3);
+
+    // Motor 2 alone changing mode (motor 1 still in speed) reads them afresh.
+    script_state_reply(make_state_payload(DCMT_MODE_CLOSED_SPEED, 0, 40, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0, 5,
+                                          BREAD_INVALID_I16, 0x00, 0x00, 0, DCMT_MODE_OPEN_LOOP));
+    ASSERT_TRUE(read_signals(session, device, targets).ok);
+    EXPECT_EQ(setpoint_queries(), n + 4) << "motor 2's mode is part of the key";
 
     // A failed query: UNKNOWN targets, a side query, so the address stays
     // unmarked and no recovery follows the next good read (#265).
@@ -679,11 +687,11 @@ TEST_F(DcmtAdapterTest, ReadSignals_TruncatedPayload_ReturnsInternal) {
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_INTERNAL);
 }
 
-TEST_F(DcmtAdapterTest, ReadSignals_ModuleMajorThreeTwentyBytePayload_ReturnsInternal) {
-    // Module major 3 firmware sent 20 bytes; the parser takes exactly 19.
+TEST_F(DcmtAdapterTest, ReadSignals_ModuleMajorFourNineteenBytePayload_ReturnsInternal) {
+    // Module major 4 firmware sent 19 bytes; the parser takes exactly 20.
     std::vector<uint8_t> payload = make_open_loop_payload(10, 20, 0x00, 0x00);
-    payload.push_back(0);
-    ASSERT_EQ(payload.size(), 20u);
+    payload.pop_back();
+    ASSERT_EQ(payload.size(), 19u);
     script_state_reply(payload);
 
     const auto result = read_signals(session, device, {"motor1_value"});
@@ -838,21 +846,95 @@ TEST_F(DcmtAdapterTest, Call_SetBrake_SendsCorrectPayload) {
     EXPECT_EQ(payload.at(1), 0u);
 }
 
-TEST_F(DcmtAdapterTest, Call_SetMode_OpenLoop_SendsCorrectByte) {
-    const auto args = make_args({{"mode", make_string_val("open_loop")}});
+// Module major 5: SET_MODE carries [mode1][mode2]. `mode` sets both motors;
+// motor1_mode and motor2_mode set each. Both forms at once, or neither, or
+// one per-motor arg alone, are refused before anything is sent.
+TEST_F(DcmtAdapterTest, Call_SetMode_SendsBothMotorsModes) {
+    ASSERT_TRUE(call(session, device, 3u, make_args({{"mode", make_string_val("open_loop")}})).ok);
+    EXPECT_EQ(transport.sent_frames.at(0).second.payload,
+              (std::vector<uint8_t>{DCMT_MODE_OPEN_LOOP, DCMT_MODE_OPEN_LOOP}));
 
-    const auto result = call(session, device, 3u, args);
+    transport.sent_frames.clear();
+    ASSERT_TRUE(call(session, device, 3u, make_args({{"mode", make_string_val("closed_speed")}})).ok);
+    EXPECT_EQ(transport.sent_frames.at(0).second.payload,
+              (std::vector<uint8_t>{DCMT_MODE_CLOSED_SPEED, DCMT_MODE_CLOSED_SPEED}))
+        << "mode sets both motors";
 
-    ASSERT_TRUE(result.ok);
-    ASSERT_EQ(transport.sent_frames.at(0).second.payload.size(), 1u);
-    EXPECT_EQ(transport.sent_frames.at(0).second.payload.at(0), static_cast<uint8_t>(DCMT_MODE_OPEN_LOOP));
+    transport.sent_frames.clear();
+    ASSERT_TRUE(call(session, device, 3u,
+                     make_args({{"motor1_mode", make_string_val("closed_speed")},
+                                {"motor2_mode", make_string_val("open_loop")}}))
+                    .ok);
+    EXPECT_EQ(transport.sent_frames.at(0).second.payload,
+              (std::vector<uint8_t>{DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP}));
+    EXPECT_EQ(transport.sent_frames.at(0).second.payload.size(), DCMT_SET_MODE_PAYLOAD_LEN);
+
+    transport.sent_frames.clear();
+    ASSERT_TRUE(call(session, device, 3u,
+                     make_args({{"motor1_mode", make_string_val("open_loop")},
+                                {"motor2_mode", make_string_val("closed_position")}}))
+                    .ok);
+    EXPECT_EQ(transport.sent_frames.at(0).second.payload,
+              (std::vector<uint8_t>{DCMT_MODE_OPEN_LOOP, DCMT_MODE_CLOSED_POSITION}));
+
+    for (const auto &[why, args] : std::initializer_list<std::pair<const char *, ValueMap>>{
+             {"neither", make_args({})},
+             {"both forms", make_args({{"mode", make_string_val("open_loop")},
+                                       {"motor1_mode", make_string_val("open_loop")},
+                                       {"motor2_mode", make_string_val("open_loop")}})},
+             {"motor 1 alone", make_args({{"motor1_mode", make_string_val("open_loop")}})},
+             {"motor 2 alone", make_args({{"motor2_mode", make_string_val("open_loop")}})},
+             {"unknown mode",
+              make_args({{"motor1_mode", make_string_val("open_loop")}, {"motor2_mode", make_string_val("warp")}})}}) {
+        SCOPED_TRACE(why);
+        transport.sent_frames.clear();
+        const auto refused = call(session, device, 3u, args);
+        EXPECT_FALSE(refused.ok);
+        EXPECT_EQ(refused.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+        EXPECT_TRUE(transport.sent_frames.empty());
+    }
 }
 
-TEST_F(DcmtAdapterTest, Call_SetMode_ClosedPosition_SendsCorrectByte) {
-    const auto args = make_args({{"mode", make_string_val("closed_position")}});
+// Each motor's value and target follow its own mode: the impeller on closed
+// speed beside a pump in open loop. `mode` reads "mixed" while they differ.
+TEST_F(DcmtAdapterTest, ReadSignals_MixedModes_EachMotorByItsOwnMode) {
+    script_state_reply(make_state_payload(DCMT_MODE_CLOSED_SPEED, 0, -90, BREAD_INVALID_I16, BREAD_INVALID_I16, 5000, 0,
+                                          118, BREAD_INVALID_I16, 0x00, 0x00, 0, DCMT_MODE_OPEN_LOOP));
+    script_setpoints_reply(7, 8, 120, 9);
+    const auto result = read_signals(
+        session, device,
+        {"mode", "motor1_mode", "motor2_mode", "motor1_value", "motor2_value", "motor1_target", "motor2_target"});
+    ASSERT_TRUE(result.ok) << result.error_message;
+    std::map<std::string, anolis::deviceprovider::v1::Value> got;
+    for (const auto &v : result.values) got[v.signal_id()] = v.value();
+    EXPECT_EQ(got.at("mode").string_value(), "mixed");
+    EXPECT_EQ(got.at("motor1_mode").string_value(), "closed_speed");
+    EXPECT_EQ(got.at("motor2_mode").string_value(), "open_loop");
+    EXPECT_EQ(got.at("motor1_value").int64_value(), 118) << "speed";
+    EXPECT_EQ(got.at("motor2_value").int64_value(), -90) << "PWM";
+    EXPECT_EQ(got.at("motor1_target").int64_value(), 120) << "the speed setpoint";
+    EXPECT_EQ(got.at("motor2_target").int64_value(), -90) << "the PWM, not a setpoint";
 
-    ASSERT_TRUE(call(session, device, 3u, args).ok);
-    EXPECT_EQ(transport.sent_frames.at(0).second.payload.at(0), static_cast<uint8_t>(DCMT_MODE_CLOSED_POSITION));
+    // An invalid speed on the closed-speed motor is a malformed reply; the
+    // open-loop motor's speed field is not looked at.
+    script_state_reply(make_state_payload(DCMT_MODE_CLOSED_SPEED, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0,
+                                          BREAD_INVALID_I16, 5, 0x00, 0x00, 0, DCMT_MODE_OPEN_LOOP));
+    EXPECT_FALSE(read_signals(session, device, {"motor2_value"}).ok);
+    script_state_reply(make_state_payload(DCMT_MODE_OPEN_LOOP, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0,
+                                          BREAD_INVALID_I16, 33, 0x00, 0x00, 0, DCMT_MODE_CLOSED_SPEED));
+    const auto m2 = read_signals(session, device, {"motor2_value"});
+    ASSERT_TRUE(m2.ok) << m2.error_message;
+    EXPECT_EQ(m2.values.at(0).value().int64_value(), 33);
+
+    // A pump-only read in mixed modes sends no GET_SETPOINTS.
+    forget_setpoints();
+    transport.read_replies.erase(DCMT_OP_GET_SETPOINTS);
+    script_state_reply(make_state_payload(DCMT_MODE_CLOSED_SPEED, 0, -90, BREAD_INVALID_I16, BREAD_INVALID_I16, 0, 0,
+                                          118, BREAD_INVALID_I16, 0x00, 0x00, 0, DCMT_MODE_OPEN_LOOP));
+    const auto pump = read_signals(session, device, {"motor2_target"});
+    ASSERT_TRUE(pump.ok);
+    EXPECT_EQ(pump.values.at(0).quality(), anolis::deviceprovider::v1::SignalValue::QUALITY_OK);
+    EXPECT_EQ(pump.values.at(0).value().int64_value(), -90);
 }
 
 // encoders: false (#179): a direct call cannot enter a closed loop either.
@@ -864,6 +946,11 @@ TEST_F(DcmtAdapterTest, Call_SetMode_ClosedModeRefusedWithoutEncoders) {
         EXPECT_FALSE(result.ok) << mode;
         EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT) << mode;
     }
+    // Per motor too: motor 2 alone in a closed loop is refused.
+    const auto motor2 = call(
+        session, device, 3u,
+        make_args({{"motor1_mode", make_string_val("open_loop")}, {"motor2_mode", make_string_val("closed_speed")}}));
+    EXPECT_FALSE(motor2.ok);
     EXPECT_TRUE(transport.sent_frames.empty());
 
     ASSERT_TRUE(call(session, device, 3u, make_args({{"mode", make_string_val("open_loop")}})).ok);

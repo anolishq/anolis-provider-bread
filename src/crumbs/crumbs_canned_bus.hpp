@@ -124,7 +124,8 @@ private:
         uint8_t faults = 0;
         std::map<uint8_t, int> writes_by_opcode;
         // Output state that GET_STATE reports, changed by applied SETs.
-        uint8_t dcmt_mode = 0;  // DCMT_MODE_OPEN_LOOP
+        uint8_t dcmt_mode1 = 0;  // DCMT_MODE_OPEN_LOOP
+        uint8_t dcmt_mode2 = 0;
         int16_t dcmt_m1_pwm = 100;
         int16_t dcmt_m2_pwm = -100;
         uint8_t rlht_mode = 1;  // RLHT_MODE_OPEN_LOOP

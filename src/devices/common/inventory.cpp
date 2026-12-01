@@ -330,33 +330,50 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         add_arg(*set_brake, "motor2_brake", VT_BOOL, "Motor 2 brake state.", true);
     }
 
-    if ((flags & (DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED)) != 0u) {
-        auto *set_mode = add_function(caps, 3, "set_mode", "Set DCMT control mode.", CAT_CONFIG);
-        // The modes the device advertises, which the runtime enforces as
-        // allowed_values; the description lists the same ones.
-        std::vector<std::string> modes{"open_loop"};
-        if ((flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u) modes.emplace_back("closed_position");
-        if ((flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u) modes.emplace_back("closed_speed");
-        std::string description = "open_loop only: this device has no closed-loop modes.";
-        if (modes.size() == 2) {
-            description = std::format("One of {} or {}.", modes[0], modes[1]);
-        } else if (modes.size() == 3) {
-            description = std::format("One of {}, {}, or {}.", modes[0], modes[1], modes[2]);
-        }
-        auto *mode = add_arg(*set_mode, "mode", VT_STRING, description, true);
-        for (const auto &value : modes) {
-            mode->add_allowed_values(value);
-        }
+    // Module major 5: a motor may run a closed loop only where the firmware
+    // has the loop and that motor's header is built as an encoder.
+    const auto loop_for = [&](uint32_t loop, uint32_t encoder) {
+        return (flags & loop) != 0u && (flags & encoder) != 0u;
+    };
+    const bool position1 = loop_for(DCMT_CAP_CLOSED_LOOP_POSITION, DCMT_CAP_ENCODER_M1);
+    const bool position2 = loop_for(DCMT_CAP_CLOSED_LOOP_POSITION, DCMT_CAP_ENCODER_M2);
+    const bool speed1 = loop_for(DCMT_CAP_CLOSED_LOOP_SPEED, DCMT_CAP_ENCODER_M1);
+    const bool speed2 = loop_for(DCMT_CAP_CLOSED_LOOP_SPEED, DCMT_CAP_ENCODER_M2);
+    const bool any_position = position1 || position2;
+    const bool any_speed = speed1 || speed2;
+
+    if ((flags & DCMT_CAP_OPEN_LOOP_CONTROL) != 0u || any_position || any_speed) {
+        auto *set_mode = add_function(caps, 3, "set_mode", "Set DCMT control modes, one per motor.", CAT_CONFIG);
+        // Either `mode`, setting both motors, or motor1_mode and motor2_mode;
+        // the adapter refuses both or neither. Each lists the modes its
+        // motors can run, which the runtime enforces as allowed_values.
+        const auto add_mode_arg = [&](const char *name, const char *what, bool position, bool speed) {
+            std::vector<std::string> modes{"open_loop"};
+            if (position) modes.emplace_back("closed_position");
+            if (speed) modes.emplace_back("closed_speed");
+            std::string list = modes[0];
+            for (std::size_t k = 1; k < modes.size(); ++k) {
+                list += (k + 1 == modes.size() ? " or " : ", ") + modes[k];
+            }
+            auto *arg = add_arg(*set_mode, name, VT_STRING, std::format("{}: {}.", what, list), false);
+            for (const auto &value : modes) {
+                arg->add_allowed_values(value);
+            }
+        };
+        add_mode_arg("mode", "Both motors' mode, instead of motor1_mode and motor2_mode", position1 && position2,
+                     speed1 && speed2);
+        add_mode_arg("motor1_mode", "Motor 1's mode, with motor2_mode", position1, speed1);
+        add_mode_arg("motor2_mode", "Motor 2's mode, with motor1_mode", position2, speed2);
     }
 
-    if ((flags & (DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED)) != 0u) {
+    if (any_position || any_speed) {
         auto *set_setpoint = add_function(caps, 4, "set_setpoint", "Set one loop's DCMT control targets.", CAT_CONFIG);
         // The 9-byte SET_SETPOINT (module major 4) writes the named loop's
         // setpoints only: position targets in encoder counts within
         // +/-DCMT_POSITION_TARGET_MAX, speed targets in RPM within
         // +/-DCMT_SPEED_TARGET_MAX, which the adapter checks per loop.
-        const bool position = (flags & DCMT_CAP_CLOSED_LOOP_POSITION) != 0u;
-        const bool speed = (flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u;
+        const bool position = any_position;
+        const bool speed = any_speed;
         auto *loop = add_arg(*set_setpoint, "loop", VT_STRING,
                              position && speed ? "Which loop's setpoints to write: position or speed."
                              : position        ? "Which loop's setpoints to write: position."
@@ -376,10 +393,12 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         }
     }
 
-    if ((flags & DCMT_CAP_PID_TUNING) != 0u) {
-        add_dcmt_pid_function(caps, 5, "set_pid_x1000", kDcmtPositionPidDescription);
-        // The speed loop is tuned separately and only on firmware with a speed loop.
-        if ((flags & DCMT_CAP_CLOSED_LOOP_SPEED) != 0u) {
+    if ((flags & DCMT_CAP_PID_TUNING) != 0u && (any_position || any_speed)) {
+        if (any_position) {
+            add_dcmt_pid_function(caps, 5, "set_pid_x1000", kDcmtPositionPidDescription);
+        }
+        // The speed loop is tuned separately and only where a motor can run it.
+        if (any_speed) {
             add_dcmt_pid_function(caps, 7, "set_speed_pid_x1000", kDcmtSpeedPidDescription);
         }
     }
@@ -394,7 +413,9 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         add_function(caps, 8, "clear_faults", kClearFaultsDescription, CAT_CONFIG);
     }
 
-    add_signal(caps, "mode", "Current DCMT control mode.", VT_STRING);
+    add_signal(caps, "mode", "Both motors' control mode while they share one, else mixed.", VT_STRING);
+    add_signal(caps, "motor1_mode", "Motor 1 control mode.", VT_STRING);
+    add_signal(caps, "motor2_mode", "Motor 2 control mode.", VT_STRING);
     add_signal(caps, "motor1_target", "Motor 1 target value.", VT_INT64);
     add_signal(caps, "motor2_target", "Motor 2 target value.", VT_INT64);
     add_signal(caps, "motor1_value", "Motor 1 measured value.", VT_INT64);
@@ -573,7 +594,8 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
             profile.level = DCMT_CAP_LEVEL_3;
             profile.flags = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
-                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS;
+                            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
+                            DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
             break;
     }
 

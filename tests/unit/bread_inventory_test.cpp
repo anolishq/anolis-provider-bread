@@ -312,31 +312,42 @@ TEST(BreadInventoryTest, RlhtSetModeAllowsClosedLoopAndOpenLoop) {
     EXPECT_EQ(allowed_values(set_mode->args(0)), (std::vector<std::string>{"closed_loop", "open_loop"}));
 }
 
-TEST(BreadInventoryTest, DcmtSetModeAllowsTheModesItsFlagsAdvertise) {
-    struct Case {
+// Module major 5: a motor may run a closed loop only where the firmware has
+// the loop and that motor's encoder bit is set. set_mode takes `mode` (the
+// loops both motors can run) or motor1_mode and motor2_mode (each motor's),
+// all optional.
+TEST(BreadInventoryTest, DcmtSetModeAllowsEachMotorsLoops) {
+    const std::vector<std::string> open{"open_loop"};
+    const std::vector<std::string> all{"open_loop", "closed_position", "closed_speed"};
+    const uint32_t loops = DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED;
+    const struct {
+        const char *name;
         uint32_t flags;
-        std::vector<std::string> modes;
-        std::string description;
+        std::vector<std::string> both, m1, m2;
+    } cases[] = {
+        {"baseline", 0, open, open, open},
+        {"loops, no encoder", loops, open, open, open},
+        {"dcmt0 run 1: loops, motor 1's encoder", loops | DCMT_CAP_ENCODER_M1, open, all, open},
+        {"both encoders", loops | DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2, all, all, all},
+        {"speed only, motor 2's encoder", DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_ENCODER_M2, open, open,
+         std::vector<std::string>{"open_loop", "closed_speed"}},
+        {"encoders, no loops", DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2, open, open, open},
     };
-    const Case cases[] = {
-        {DCMT_CAP_BASELINE_FLAGS, {"open_loop"}, "open_loop only: this device has no closed-loop modes."},
-        {DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION,
-         {"open_loop", "closed_position"},
-         "One of open_loop or closed_position."},
-        {DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_SPEED,
-         {"open_loop", "closed_speed"},
-         "One of open_loop or closed_speed."},
-        {DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_CLOSED_LOOP_SPEED,
-         {"open_loop", "closed_position", "closed_speed"},
-         "One of open_loop, closed_position, or closed_speed."},
-    };
-    for (const Case &c : cases) {
-        const InventoryDevice dcmt = queried_device(DeviceType::Dcmt, c.flags);
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.name);
+        const InventoryDevice dcmt = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.flags);
         const auto *set_mode = find_function(dcmt, "set_mode");
-        ASSERT_NE(set_mode, nullptr) << c.flags;
-        ASSERT_EQ(set_mode->args_size(), 1);
-        EXPECT_EQ(allowed_values(set_mode->args(0)), c.modes) << c.flags;
-        EXPECT_EQ(set_mode->args(0).description(), c.description) << c.flags;
+        ASSERT_NE(set_mode, nullptr);
+        ASSERT_EQ(set_mode->args_size(), 3);
+        EXPECT_EQ(set_mode->args(0).name(), "mode");
+        EXPECT_EQ(set_mode->args(1).name(), "motor1_mode");
+        EXPECT_EQ(set_mode->args(2).name(), "motor2_mode");
+        for (const auto &arg : set_mode->args()) {
+            EXPECT_FALSE(arg.required()) << arg.name();
+        }
+        EXPECT_EQ(allowed_values(set_mode->args(0)), c.both);
+        EXPECT_EQ(allowed_values(set_mode->args(1)), c.m1);
+        EXPECT_EQ(allowed_values(set_mode->args(2)), c.m2);
     }
 }
 
@@ -475,7 +486,8 @@ TEST(BreadInventoryTest, SetSetpointLoopIsRequiredAndListsTheAdvertisedLoops) {
     };
     for (const auto &c : cases) {
         SCOPED_TRACE(c.flags);
-        const InventoryDevice device = queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | c.flags);
+        const InventoryDevice device =
+            queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_ENCODER_M1 | c.flags);
         const auto *loop = arg_of(device, "loop");
         ASSERT_NE(loop, nullptr);
         EXPECT_TRUE(loop->required());
@@ -488,10 +500,19 @@ TEST(BreadInventoryTest, SetSetpointLoopIsRequiredAndListsTheAdvertisedLoops) {
         }
     }
     EXPECT_EQ(find_function(queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS), "set_setpoint"), nullptr);
+    // Module major 5: the loops without an encoder bit offer no motor a loop,
+    // so neither the setpoint nor the tuning functions.
+    const InventoryDevice no_encoder =
+        queried_device(DeviceType::Dcmt, DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION |
+                                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING);
+    for (const char *name : {"set_setpoint", "set_pid_x1000", "set_speed_pid_x1000"}) {
+        EXPECT_EQ(find_function(no_encoder, name), nullptr) << name;
+    }
 }
 
 TEST(BreadInventoryTest, DcmtSpeedPidOfferedOnlyWithClosedLoopSpeedCap) {
-    const uint32_t base = DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_PID_TUNING;
+    const uint32_t base =
+        DCMT_CAP_BASELINE_FLAGS | DCMT_CAP_CLOSED_LOOP_POSITION | DCMT_CAP_PID_TUNING | DCMT_CAP_ENCODER_M1;
 
     const InventoryDevice position_only = queried_device(DeviceType::Dcmt, base);
     const auto *position_pid = find_function(position_only, "set_pid_x1000");
@@ -562,13 +583,13 @@ TEST(BreadInventoryTest, DcmtWithoutEncodersOffersNoClosedLoopFunctions) {
         }
         const auto *set_mode = find_function(device, "set_mode");
         ASSERT_NE(set_mode, nullptr);
-        ASSERT_EQ(set_mode->args_size(), 1);
-        const std::string &modes = set_mode->args(0).description();
-        EXPECT_EQ(modes.find("closed_position") == std::string::npos, open) << modes;
-        EXPECT_EQ(allowed_values(set_mode->args(0)),
-                  (open ? std::vector<std::string>{"open_loop"}
-                        : std::vector<std::string>{"open_loop", "closed_position", "closed_speed"}))
-            << device.descriptor.device_id();
+        ASSERT_EQ(set_mode->args_size(), 3);
+        for (const auto &arg : set_mode->args()) {
+            EXPECT_EQ(allowed_values(arg),
+                      (open ? std::vector<std::string>{"open_loop"}
+                            : std::vector<std::string>{"open_loop", "closed_position", "closed_speed"}))
+                << device.descriptor.device_id() << " " << arg.name();
+        }
         // The profile and its tag still report what the firmware advertised.
         EXPECT_EQ(device.capability_profile.flags & DCMT_CAP_CLOSED_LOOP_POSITION, DCMT_CAP_CLOSED_LOOP_POSITION);
     }

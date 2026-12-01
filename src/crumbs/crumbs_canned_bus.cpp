@@ -80,11 +80,13 @@ std::vector<uint8_t> CrumbsCannedBus::build_rlht_state_payload(const DeviceState
 }
 
 // DCMT GET_STATE: the mode and open-loop PWM the device holds, brakes
-// released, no e-stop presses. 19 bytes, DCMT_STATE_FIXED_LEN (module major
-// 4), matching dcmt_adapter.cpp parse_state. Seeded driving both motors.
+// released, no e-stop presses. 20 bytes, DCMT_STATE_FIXED_LEN (module major
+// 5: one mode per motor), matching dcmt_adapter.cpp parse_state. Seeded
+// driving both motors.
 std::vector<uint8_t> CrumbsCannedBus::build_dcmt_state_payload(const DeviceState &dev) {
     std::vector<uint8_t> p;
-    append_u8(p, dev.dcmt_mode);
+    append_u8(p, dev.dcmt_mode1);
+    append_u8(p, dev.dcmt_mode2);
     append_u8(p, 0);  // flags: no e-stop, brakes released, no fault
     append_i16_le(p, dev.dcmt_m1_pwm);
     append_i16_le(p, dev.dcmt_m2_pwm);
@@ -208,8 +210,10 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
     if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_OPEN_LOOP && message.data_len >= 4) {
         dev.dcmt_m1_pwm = read_i16_le(message.data);
         dev.dcmt_m2_pwm = read_i16_le(message.data + 2);
-    } else if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_MODE && message.data_len >= 1) {
-        dev.dcmt_mode = message.data[0];
+    } else if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_MODE &&
+               message.data_len == DCMT_SET_MODE_PAYLOAD_LEN) {
+        dev.dcmt_mode1 = message.data[0];
+        dev.dcmt_mode2 = message.data[1];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_MODE && message.data_len >= 1) {
         dev.rlht_mode = message.data[0];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4) {

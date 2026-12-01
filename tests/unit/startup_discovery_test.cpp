@@ -428,10 +428,10 @@ TEST(StartupDiscoveryTest, ScanModeDcmtDeviceWithQueriedCaps) {
 // is refused and reported missing; a module minor older than expected is
 // accepted.
 // ---------------------------------------------------------------------------
-TEST(StartupDiscoveryTest, ManualModeRefusesDcmtModuleMajorThree) {
+TEST(StartupDiscoveryTest, ManualModeRefusesDcmtModuleMajorFour) {
     ScriptedTransport transport;
 
-    transport.add_reply(0x15, 0x00, DCMT_TYPE_ID, make_version_payload(CRUMBS_VERSION, 3, 0, 0));
+    transport.add_reply(0x15, 0x00, DCMT_TYPE_ID, make_version_payload(CRUMBS_VERSION, 4, 0, 0));
     transport.add_reply(0x15, BREAD_OP_GET_CAPS, DCMT_TYPE_ID,
                         make_caps_payload(BREAD_CAPS_SCHEMA_V1, DCMT_CAP_LEVEL_1, DCMT_CAP_BASELINE_FLAGS));
 
@@ -449,7 +449,7 @@ TEST(StartupDiscoveryTest, ManualModeRefusesDcmtModuleMajorThree) {
     ASSERT_EQ(result.missing_expected_ids.size(), 1u);
     EXPECT_EQ(result.missing_expected_ids[0], "dcmt0");
     ASSERT_EQ(result.missing_expected_details.count("dcmt0"), 1u);
-    EXPECT_NE(result.missing_expected_details.at("dcmt0").find("module major mismatch: expected 4 got 3"),
+    EXPECT_NE(result.missing_expected_details.at("dcmt0").find("module major mismatch: expected 5 got 4"),
               std::string::npos);
 }
 

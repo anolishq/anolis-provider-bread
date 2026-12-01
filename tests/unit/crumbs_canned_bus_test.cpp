@@ -139,6 +139,28 @@ TEST(CrumbsCannedBusTest, DcmtAnswersModuleMajorFourStateAndSetpoints) {
     EXPECT_EQ(parsed.spd_sp2, 0);
 }
 
+// Module major 5: an applied 2-byte SET_MODE sets each motor's mode, which the
+// next GET_STATE reports in mode1 and mode2.
+TEST(CrumbsCannedBusTest, DcmtKeepsEachMotorsMode) {
+    constexpr uint8_t kDcmtAddr = 0x14;
+    auto canned = std::make_unique<CrumbsCannedBus>("mock://canned-test");
+    canned->add_device(kDcmtAddr, DCMT_TYPE_ID);
+    CrumbsTransport transport(std::move(canned));
+    ASSERT_TRUE(transport.open(test_options()).ok());
+
+    ASSERT_TRUE(
+        transport
+            .send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_MODE, {DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP}})
+            .ok());
+    RawFrame state;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_STATE)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, state, 50000).ok());
+    dcmt_state_result_t parsed{};
+    ASSERT_EQ(dcmt_parse_state_payload(state.payload.data(), static_cast<uint8_t>(state.payload.size()), &parsed), 0);
+    EXPECT_EQ(parsed.mode1, DCMT_MODE_CLOSED_SPEED);
+    EXPECT_EQ(parsed.mode2, DCMT_MODE_OPEN_LOOP);
+}
+
 TEST(CrumbsCannedBusFaultTest, CorruptInjectionBreaksTheDecode) {
     // corrupt_every=1 flips a byte of the read frame; the CRC no longer matches,
     // so the real decoder rejects it (DecodeFailed) instead of silently passing.
