@@ -47,7 +47,7 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
     // The seeded DCMT advertises closed-loop speed, latched faults and both
     // encoders, so it also gets set_speed_pid_x1000, clear_faults and
     // set_motor_modes.
-    EXPECT_EQ(inventory_devices[1].capabilities.functions_size(), 9);
+    EXPECT_EQ(inventory_devices[1].capabilities.functions_size(), 10);  // with set_speed_ff
     EXPECT_TRUE(inventory::signal_exists(inventory_devices[0], "t1_c"));
     EXPECT_TRUE(inventory::signal_exists(inventory_devices[1], "motor1_value"));
     EXPECT_TRUE(inventory::function_exists(inventory_devices[0], 1, ""));

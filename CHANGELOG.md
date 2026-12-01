@@ -13,6 +13,17 @@ commit messages only.
 
 ## [Unreleased]
 
+### Added
+
+- DCMT `set_speed_ff` (function 10, `CATEGORY_CONFIG`): the speed loop's
+  per-motor feedforward (SET_SPEED_FF), offered where the firmware advertises
+  `DCMT_CAP_SPEED_FEEDFORWARD` and a motor can run the speed loop. Its six
+  arguments are each motor's `static` PWM (0-255), `rpm_per_pwm_x1000`
+  (0-65535; 0 is no speed term) and `trim`, the bound on the PI trim (0-255;
+  255 is no bound). The firmware keeps the values in RAM only and runs a plain
+  PI until it gets them, so send it after every boot. It does not feed a
+  command-watchdog lease. The mock DCMT advertises the capability.
+
 ### Changed
 
 - The mock RLHT advertises what Slice_RLHT main does, less the e-stop count

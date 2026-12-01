@@ -407,6 +407,35 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
         }
     }
 
+    // The speed loop's per-motor feedforward (SET_SPEED_FF, contracts 0.14),
+    // where the firmware has it and a motor can run the speed loop. The firmware
+    // keeps it in RAM only, so a controller sends it after each boot.
+    if ((flags & DCMT_CAP_SPEED_FEEDFORWARD) != 0u && any_speed) {
+        auto *ff = add_function(caps, 10, "set_speed_ff",
+                                "Set the speed loop's feedforward per motor: pwm = sign(target) x static + "
+                                "target / rpm_per_pwm + a PI trim bounded to +-trim. The firmware keeps it in "
+                                "RAM only: send it again after every boot.",
+                                CAT_CONFIG);
+        for (const char *motor : {"1", "2"}) {
+            auto *stat = add_arg(*ff, std::format("static{}", motor), VT_UINT64,
+                                 std::format("Motor {} static PWM, 0 to 255.", motor), true);
+            stat->set_min_uint64(0);
+            stat->set_max_uint64(UINT8_MAX);
+            auto *slope = add_arg(*ff, std::format("rpm_per_pwm{}_x1000", motor), VT_UINT64,
+                                  std::format("Motor {} output RPM per PWM step above static, x1000 (0 is no "
+                                              "speed term).",
+                                              motor),
+                                  true);
+            slope->set_min_uint64(0);
+            slope->set_max_uint64(UINT16_MAX);
+            auto *trim =
+                add_arg(*ff, std::format("trim{}", motor), VT_UINT64,
+                        std::format("Motor {} bound on the PI trim, PWM, 0 to 255 (255 is no bound).", motor), true);
+            trim->set_min_uint64(0);
+            trim->set_max_uint64(UINT8_MAX);
+        }
+    }
+
     // Only firmware that latches the trip handles CLEAR_WATCHDOG_TRIP; on older
     // firmware SET_WATCHDOG still clears it and the op must not be sent.
     if ((flags & DCMT_CAP_CMD_WATCHDOG) != 0u && (flags & DCMT_CAP_CLEAR_WATCHDOG_TRIP) != 0u) {
@@ -607,7 +636,7 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
             profile.flags = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                             DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
                             DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
-                            DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2;
+                            DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2 | DCMT_CAP_SPEED_FEEDFORWARD;
             break;
     }
 

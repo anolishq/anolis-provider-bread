@@ -494,6 +494,34 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
         case 6:  // clear_watchdog_trip: empty payload, operator-invoked only
             frame.opcode = BREAD_OP_CLEAR_WATCHDOG_TRIP;
             break;
+        case 10: {  // set_speed_ff: the speed loop's feedforward, per motor
+            uint64_t st1 = 0, slope1 = 0, tr1 = 0, st2 = 0, slope2 = 0, tr2 = 0;
+            if (!get_arg_uint64(args, "static1", st1) || !get_arg_uint64(args, "rpm_per_pwm1_x1000", slope1) ||
+                !get_arg_uint64(args, "trim1", tr1) || !get_arg_uint64(args, "static2", st2) ||
+                !get_arg_uint64(args, "rpm_per_pwm2_x1000", slope2) || !get_arg_uint64(args, "trim2", tr2)) {
+                return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                        "missing or invalid feedforward args (static, rpm_per_pwm_x1000, trim per motor; all uint64)"};
+            }
+            if (st1 > UINT8_MAX || tr1 > UINT8_MAX || st2 > UINT8_MAX || tr2 > UINT8_MAX || slope1 > UINT16_MAX ||
+                slope2 > UINT16_MAX) {
+                return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,
+                        "static and trim must be in [0, 255], rpm_per_pwm_x1000 in [0, 65535]"};
+            }
+            dcmt_set_speed_ff_t ff{};
+            ff.static1 = static_cast<uint8_t>(st1);
+            ff.rpm_per_pwm1_x1000 = static_cast<uint16_t>(slope1);
+            ff.trim1 = static_cast<uint8_t>(tr1);
+            ff.static2 = static_cast<uint8_t>(st2);
+            ff.rpm_per_pwm2_x1000 = static_cast<uint16_t>(slope2);
+            ff.trim2 = static_cast<uint8_t>(tr2);
+            // Packed by the contracts codec; 8 bytes always fit a fresh message.
+            crumbs_message_t msg;
+            crumbs_msg_init(&msg, DCMT_TYPE_ID, DCMT_OP_SET_SPEED_FF);
+            (void)dcmt_set_speed_ff_pack(&msg, &ff);
+            frame.opcode = DCMT_OP_SET_SPEED_FF;
+            frame.payload.assign(msg.data, msg.data + msg.data_len);
+            break;
+        }
         case 8:  // clear_faults: empty payload, operator-invoked only
             frame.opcode = BREAD_OP_CLEAR_FAULTS;
             break;
