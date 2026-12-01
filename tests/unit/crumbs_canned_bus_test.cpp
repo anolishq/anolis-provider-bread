@@ -198,6 +198,32 @@ TEST(CrumbsCannedBusTest, DcmtKeepsEachMotorsMode) {
     EXPECT_EQ(state_now().m2_pwm, before);
     ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_OPEN_LOOP, {0, 0, 30, 0}}).ok());
     EXPECT_EQ(state_now().m2_pwm, 30);
+
+    // The other motor and loop: motor 2 in closed position reaches its
+    // position setpoint, reports no speed, and is held at 0 PWM.
+    ASSERT_TRUE(
+        transport
+            .send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_MODE, {DCMT_MODE_OPEN_LOOP, DCMT_MODE_CLOSED_POSITION}})
+            .ok());
+    std::vector<uint8_t> position{DCMT_PID_LOOP_POSITION};
+    for (const int32_t target : {-5000, 70000}) {
+        for (int shift = 0; shift < 32; shift += 8) position.push_back(static_cast<uint8_t>(target >> shift));
+    }
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_SETPOINT, position}).ok());
+    const dcmt_state_result_t held = state_now();
+    EXPECT_EQ(held.pos2, 70000);
+    EXPECT_EQ(held.pos1, 0) << "motor 1 is in open loop";
+    EXPECT_FALSE(BREAD_IS_VALID_I16(held.spd2)) << "no speed in closed position";
+    RawFrame sp2;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_SETPOINTS)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, sp2, 50000).ok());
+    dcmt_setpoints_t stored2{};
+    ASSERT_EQ(dcmt_parse_setpoints_payload(sp2.payload.data(), static_cast<uint8_t>(sp2.payload.size()), &stored2), 0);
+    EXPECT_EQ(stored2.pos_sp1, -5000);
+    EXPECT_EQ(stored2.pos_sp2, 70000);
+    EXPECT_EQ(stored2.spd_sp1, 120) << "the speed loop's setpoints are kept";
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_OPEN_LOOP, {40, 0, 9, 0}}).ok());
+    EXPECT_EQ(state_now().m1_pwm, 0) << "a nonzero PWM for closed motor 2 refuses the frame";
 }
 
 TEST(CrumbsCannedBusFaultTest, CorruptInjectionBreaksTheDecode) {

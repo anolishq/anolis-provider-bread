@@ -33,13 +33,14 @@ commit messages only.
     can close a loop, sends `motor1_mode` and `motor2_mode`, both required.
   - A motor may run a closed loop only where the firmware has the loop and
     that motor's `DCMT_CAP_ENCODER_Mn` is set. `set_motor_modes`' allowed
-    values follow that per motor; `set_mode`'s `mode` lists the loops both
-    motors can run. With no
-    motor able to close a loop, `set_setpoint` and the PID functions are not
-    offered. `encoders: false` still refuses any closed mode, on either motor.
+    values follow that per motor, and `set_mode`'s `mode` lists the loops both
+    motors can run. With no motor able to close a loop, `set_setpoint`, the
+    PID functions and `set_motor_modes` are not offered. `encoders: false`
+    still refuses any closed mode, on either motor.
   - The mock DCMT advertises both encoders and runs as an ideal plant: it
     keeps SET_SETPOINT's setpoints, reports a closed-loop motor at its
     setpoint, and refuses a nonzero PWM for a closed-loop motor.
+  - The mock RLHT advertises `RLHT_CAP_PID_X1000`, as Slice_RLHT main does.
   - Firmware refuses a nonzero `set_open_loop` PWM for a motor in a closed
     loop as `WRONG_MODE`, applying neither.
 
