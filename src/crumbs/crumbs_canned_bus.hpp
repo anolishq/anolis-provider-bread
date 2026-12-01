@@ -128,6 +128,12 @@ private:
         uint8_t dcmt_mode2 = 0;
         int16_t dcmt_m1_pwm = 100;
         int16_t dcmt_m2_pwm = -100;
+        // The stored setpoints (SET_SETPOINT, GET_SETPOINTS). A motor in a
+        // closed loop reports reaching its setpoint, as an ideal plant.
+        int32_t dcmt_pos_sp1 = 0;
+        int32_t dcmt_pos_sp2 = 0;
+        int16_t dcmt_spd_sp1 = 0;
+        int16_t dcmt_spd_sp2 = 0;
         uint8_t rlht_mode = 1;  // RLHT_MODE_OPEN_LOOP
         int16_t rlht_sp1_deci_c = 300;
         int16_t rlht_sp2_deci_c = 300;

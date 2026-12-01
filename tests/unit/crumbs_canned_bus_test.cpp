@@ -159,6 +159,45 @@ TEST(CrumbsCannedBusTest, DcmtKeepsEachMotorsMode) {
     ASSERT_EQ(dcmt_parse_state_payload(state.payload.data(), static_cast<uint8_t>(state.payload.size()), &parsed), 0);
     EXPECT_EQ(parsed.mode1, DCMT_MODE_CLOSED_SPEED);
     EXPECT_EQ(parsed.mode2, DCMT_MODE_OPEN_LOOP);
+    EXPECT_FALSE(BREAD_IS_VALID_I16(parsed.spd2)) << "no speed for an open-loop motor";
+
+    // A 1-byte SET_MODE (module major 4's) changes nothing.
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_MODE, {DCMT_MODE_OPEN_LOOP}}).ok());
+    RawFrame unchanged;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_STATE)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, unchanged, 50000).ok());
+    EXPECT_EQ(unchanged.payload.at(0), DCMT_MODE_CLOSED_SPEED);
+
+    const auto state_now = [&] {
+        RawFrame frame;
+        EXPECT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_STATE)).ok());
+        EXPECT_TRUE(transport.read(kDcmtAddr, frame, 50000).ok());
+        dcmt_state_result_t out{};
+        EXPECT_EQ(dcmt_parse_state_payload(frame.payload.data(), static_cast<uint8_t>(frame.payload.size()), &out), 0);
+        return out;
+    };
+    // A speed setpoint: stored, served by GET_SETPOINTS, and reached by the
+    // closed-speed motor (an ideal plant).
+    std::vector<uint8_t> setpoint{DCMT_PID_LOOP_SPEED};
+    for (const int32_t target : {120, 0}) {
+        for (int shift = 0; shift < 32; shift += 8) setpoint.push_back(static_cast<uint8_t>(target >> shift));
+    }
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_SETPOINT, setpoint}).ok());
+    EXPECT_EQ(state_now().spd1, 120);
+    RawFrame sp;
+    ASSERT_TRUE(transport.send(kDcmtAddr, set_reply(DCMT_OP_GET_SETPOINTS)).ok());
+    ASSERT_TRUE(transport.read(kDcmtAddr, sp, 50000).ok());
+    dcmt_setpoints_t stored{};
+    ASSERT_EQ(dcmt_parse_setpoints_payload(sp.payload.data(), static_cast<uint8_t>(sp.payload.size()), &stored), 0);
+    EXPECT_EQ(stored.spd_sp1, 120);
+
+    // A nonzero PWM for the closed-loop motor refuses the frame: neither
+    // motor's PWM changes. Zero for it, and the other motor's PWM applies.
+    const int16_t before = state_now().m2_pwm;
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_OPEN_LOOP, {50, 0, 30, 0}}).ok());
+    EXPECT_EQ(state_now().m2_pwm, before);
+    ASSERT_TRUE(transport.send(kDcmtAddr, RawFrame{DCMT_TYPE_ID, DCMT_OP_SET_OPEN_LOOP, {0, 0, 30, 0}}).ok());
+    EXPECT_EQ(state_now().m2_pwm, 30);
 }
 
 TEST(CrumbsCannedBusFaultTest, CorruptInjectionBreaksTheDecode) {

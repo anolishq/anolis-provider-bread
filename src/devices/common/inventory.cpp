@@ -342,28 +342,32 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     const bool any_position = position1 || position2;
     const bool any_speed = speed1 || speed2;
 
+    const auto add_mode_arg = [](auto &function, const char *name, const char *what, bool position, bool speed) {
+        std::vector<std::string> modes{"open_loop"};
+        if (position) modes.emplace_back("closed_position");
+        if (speed) modes.emplace_back("closed_speed");
+        std::string list = modes[0];
+        for (std::size_t k = 1; k < modes.size(); ++k) {
+            list += (k + 1 == modes.size() ? " or " : ", ") + modes[k];
+        }
+        auto *arg = add_arg(function, name, VT_STRING, std::format("{}: {}.", what, list), true);
+        for (const auto &value : modes) {
+            arg->add_allowed_values(value);
+        }
+    };
     if ((flags & DCMT_CAP_OPEN_LOOP_CONTROL) != 0u || any_position || any_speed) {
-        auto *set_mode = add_function(caps, 3, "set_mode", "Set DCMT control modes, one per motor.", CAT_CONFIG);
-        // Either `mode`, setting both motors, or motor1_mode and motor2_mode;
-        // the adapter refuses both or neither. Each lists the modes its
-        // motors can run, which the runtime enforces as allowed_values.
-        const auto add_mode_arg = [&](const char *name, const char *what, bool position, bool speed) {
-            std::vector<std::string> modes{"open_loop"};
-            if (position) modes.emplace_back("closed_position");
-            if (speed) modes.emplace_back("closed_speed");
-            std::string list = modes[0];
-            for (std::size_t k = 1; k < modes.size(); ++k) {
-                list += (k + 1 == modes.size() ? " or " : ", ") + modes[k];
-            }
-            auto *arg = add_arg(*set_mode, name, VT_STRING, std::format("{}: {}.", what, list), false);
-            for (const auto &value : modes) {
-                arg->add_allowed_values(value);
-            }
-        };
-        add_mode_arg("mode", "Both motors' mode, instead of motor1_mode and motor2_mode", position1 && position2,
-                     speed1 && speed2);
-        add_mode_arg("motor1_mode", "Motor 1's mode, with motor2_mode", position1, speed1);
-        add_mode_arg("motor2_mode", "Motor 2's mode, with motor1_mode", position2, speed2);
+        // Both motors to one mode: the modes both motors can run, which the
+        // runtime enforces as allowed_values.
+        auto *set_mode = add_function(caps, 3, "set_mode", "Set both DCMT motors to one control mode.", CAT_CONFIG);
+        add_mode_arg(*set_mode, "mode", "Both motors' mode", position1 && position2, speed1 && speed2);
+    }
+    if (any_position || any_speed) {
+        // One mode per motor (module major 5), offered where a motor can
+        // close a loop: each argument lists that motor's modes.
+        auto *set_motor_modes =
+            add_function(caps, 9, "set_motor_modes", "Set each DCMT motor's control mode.", CAT_CONFIG);
+        add_mode_arg(*set_motor_modes, "motor1_mode", "Motor 1's mode", position1, speed1);
+        add_mode_arg(*set_motor_modes, "motor2_mode", "Motor 2's mode", position2, speed2);
     }
 
     if (any_position || any_speed) {

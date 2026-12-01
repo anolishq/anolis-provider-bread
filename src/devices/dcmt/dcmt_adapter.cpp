@@ -385,10 +385,10 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
             append_u8(frame.payload, b2 ? 1u : 0u);
             break;
         }
-        case 3: {  // set_mode
-            // Module major 5: one mode per motor, sent together. `mode` sets
-            // both; motor1_mode and motor2_mode set each. One form or the
-            // other, never both.
+        case 3:    // set_mode: one mode for both motors
+        case 9: {  // set_motor_modes: one mode per motor
+            // Module major 5 sends both motors' modes in one frame,
+            // [mode1][mode2]. set_mode sends `mode` for both.
             const auto mode_byte = [](const std::string &name, uint8_t &out) {
                 if (name == "open_loop") {
                     out = DCMT_MODE_OPEN_LOOP;
@@ -401,24 +401,21 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
                 }
                 return true;
             };
-            const bool both = args.contains("mode");
-            const bool each = args.contains("motor1_mode") || args.contains("motor2_mode");
             std::string m1, m2;
-            if (both == each) {
+            if (function_id == 3) {
+                if (!get_arg_string(args, "mode", m1)) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                            "missing or invalid arg: mode (string)"};
+                }
+                m2 = m1;
+            } else if (!get_arg_string(args, "motor1_mode", m1) || !get_arg_string(args, "motor2_mode", m2)) {
                 return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
-                        "give mode, or motor1_mode and motor2_mode"};
+                        "missing or invalid arg: motor1_mode and motor2_mode (strings)"};
             }
-            if (both ? !get_arg_string(args, "mode", m1)
-                     : !get_arg_string(args, "motor1_mode", m1) || !get_arg_string(args, "motor2_mode", m2)) {
-                return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
-                        both ? "invalid arg: mode (string)"
-                             : "missing or invalid arg: motor1_mode and motor2_mode (strings)"};
-            }
-            if (both) m2 = m1;
             uint8_t b1 = 0, b2 = 0;
             if (!mode_byte(m1, b1) || !mode_byte(m2, b2)) {
                 return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
-                        "each mode must be 'open_loop', 'closed_position', or 'closed_speed'"};
+                        "mode must be 'open_loop', 'closed_position', or 'closed_speed'"};
             }
             frame.opcode = DCMT_OP_SET_MODE;
             append_u8(frame.payload, b1);
