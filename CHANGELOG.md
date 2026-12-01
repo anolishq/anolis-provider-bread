@@ -15,12 +15,14 @@ commit messages only.
 
 ### Changed
 
-- The mock RLHT offers Slice_RLHT main's functions: it advertises the
-  latching command watchdog, latched faults and the x1000 SET_PID, so
-  `clear_watchdog_trip` (7), `clear_faults` (8) and `set_pid_x1000` (9) are
-  offered and a tree that sets heater gains with `set_pid_x1000` runs against
-  the mock. Function ids stay contiguous, as conformance's per-type numbering
-  wants.
+- The mock RLHT advertises what Slice_RLHT main does, less the e-stop count
+  (the mock's GET_STATE carries none): the latching command watchdog with its
+  lease, refusals, e-stop hold, setpoint limits, latched faults and the x1000
+  SET_PID. So `clear_watchdog_trip` (7), `clear_faults` (8) and
+  `set_pid_x1000` (9) are offered, a tree that sets heater gains with
+  `set_pid_x1000` runs against the mock, and its SETs report
+  `set_confirmation: acknowledged`. Function ids stay contiguous, as
+  conformance's per-type numbering wants.
 
 ## [0.15.0] - 2026-12-01
 

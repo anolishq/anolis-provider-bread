@@ -505,10 +505,11 @@ TEST(BreadProviderRuntimeTest, ARefreshRearmsADeviceThatRebootedDisarmed) {
 TEST(BreadProviderRuntimeTest, HealthReportsHowSetsAreConfirmed) {
     // #134: a successful call carries no message to the runtime, so health is
     // where a device's confirmation mode shows. Seeded mock devices report the
-    // provider's own CRUMBS version (GET_ACK capable) and baseline caps without
-    // the REFUSES bit.
+    // provider's own CRUMBS version (GET_ACK capable). The mock RLHT advertises
+    // REFUSES, as Slice_RLHT main does, so its SETs are acknowledged; the mock
+    // DCMT doesn't, so its are confirmed by delivery only.
     const auto rt = make_ready_runtime();
-    EXPECT_EQ(rt.device_health("rlht0").metrics.at("set_confirmation"), "delivery_only");
+    EXPECT_EQ(rt.device_health("rlht0").metrics.at("set_confirmation"), "acknowledged");
     EXPECT_EQ(rt.device_health("dcmt0").metrics.at("set_confirmation"), "delivery_only");
 }
 

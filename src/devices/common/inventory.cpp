@@ -592,12 +592,15 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
     switch (type) {
         case DeviceType::Rlht:
             profile.level = RLHT_CAP_LEVEL_1;
-            // The functions Slice_RLHT main offers: the latching watchdog,
-            // latched faults and the x1000 SET_PID, so a tree that sets its
-            // gains with set_pid_x1000 runs against the mock. Function ids stay
-            // 1..9, as conformance's per-type numbering wants.
+            // What Slice_RLHT main advertises (rlht_handlers.cpp GET_CAPS),
+            // less RLHT_CAP_ESTOP_COUNT: the canned bus's 19-byte GET_STATE
+            // carries no estop count. So the mock offers clear_watchdog_trip,
+            // clear_faults and set_pid_x1000 (ids 1..9, as conformance's
+            // per-type numbering wants), and FAULTS comes with REFUSES as the
+            // contracts require.
             profile.flags = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_CMD_WATCHDOG | RLHT_CAP_CLEAR_WATCHDOG_TRIP |
-                            RLHT_CAP_FAULTS | RLHT_CAP_PID_X1000;
+                            RLHT_CAP_REFUSES | RLHT_CAP_ESTOP_HOLD | RLHT_CAP_SETPOINT_LIMITS | RLHT_CAP_FAULTS |
+                            RLHT_CAP_WATCHDOG_LEASE | RLHT_CAP_PID_X1000;
             break;
         case DeviceType::Dcmt:
             profile.level = DCMT_CAP_LEVEL_3;
