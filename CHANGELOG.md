@@ -26,6 +26,8 @@ commit messages only.
 
 ### Changed
 
+- Builds against bread-crumbs-contracts 0.16.0, which adds SET_PID_PCT and
+  `RLHT_CAP_PID_PERCENT`. RLHT and DCMT module majors are unchanged.
 - `set_pid_x10` and `set_pid_x1000` now state their units: relay on-time in
   ms, kp in ms/C, ki in ms/(C s), kd in ms s/C.
 
