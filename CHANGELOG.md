@@ -13,6 +13,20 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
+A minor release: one new RLHT function. It works with the same firmware as
+0.16.0 (RLHT module major 1, DCMT major 5).
+
+Upgrade notes:
+
+- `set_pid_pct_x100` is offered only where the RLHT firmware advertises
+  `RLHT_CAP_PID_PERCENT`, which Slice_RLHT `main` does from 8be2ca3
+  (Slice_RLHT#99). On earlier firmware it is absent, and a caller must keep
+  using `set_pid_x1000`, whose gains are ms of relay on-time.
+- The mock RLHT now offers 10 functions, so a check that counts the mock's
+  functions needs updating.
+
 ### Added
 
 - RLHT `set_pid_pct_x100` (function 10, `CATEGORY_CONFIG`): PID gains in
