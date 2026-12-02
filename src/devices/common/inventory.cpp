@@ -170,7 +170,10 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
     }
 
     if ((flags & RLHT_CAP_PID_TUNING) != 0u) {
-        auto *set_pid = add_function(caps, 3, "set_pid_x10", "Set RLHT PID gains encoded x10.", CAT_CONFIG);
+        auto *set_pid = add_function(caps, 3, "set_pid_x10",
+                                     "Set RLHT PID gains encoded x10, in ms of relay on-time: kp in ms/C, ki in "
+                                     "ms/(C s), kd in ms s/C.",
+                                     CAT_CONFIG);
         auto *kp1_arg = add_arg(*set_pid, "kp1_x10", VT_UINT64, "Channel 1 proportional gain x10.", true);
         kp1_arg->set_min_uint64(0);
         kp1_arg->set_max_uint64(255);
@@ -195,7 +198,9 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
         if ((flags & RLHT_CAP_PID_X1000) != 0u) {
             auto *wide =
                 add_function(caps, 9, "set_pid_x1000",
-                             "Set RLHT PID gains encoded x1000: gain = value / 1000, 0 to 65.535.", CAT_CONFIG);
+                             "Set RLHT PID gains encoded x1000: gain = value / 1000, 0 to 65.535, in ms of relay "
+                             "on-time: kp in ms/C, ki in ms/(C s), kd in ms s/C.",
+                             CAT_CONFIG);
             for (const auto &[name, description] : std::initializer_list<std::pair<const char *, const char *>>{
                      {"kp1_x1000", "Channel 1 proportional gain x1000."},
                      {"ki1_x1000", "Channel 1 integral gain x1000."},
@@ -259,6 +264,27 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
     // CATEGORY_CONFIG, for the same reason as the trip clear.
     if ((flags & RLHT_CAP_FAULTS) != 0u) {
         add_function(caps, 8, "clear_faults", kClearFaultsDescription, CAT_CONFIG);
+    }
+    // SET_PID_PCT (bread-crumbs-contracts#92): gains in percent of the relay period, so
+    // a gain means the same share of the period at any period. Only where
+    // advertised; whichever of the two SET_PIDs came last sets the gains.
+    if ((flags & RLHT_CAP_PID_PERCENT) != 0u) {
+        auto *pct = add_function(caps, 10, "set_pid_pct_x100",
+                                 "Set RLHT PID gains in percent of the relay period, encoded x100: gain = value / "
+                                 "100, 0 to 655.35; kp in %/C, ki in %/(C s), kd in % s/C. The firmware keeps them "
+                                 "across a period change.",
+                                 CAT_CONFIG);
+        for (const auto &[name, description] : std::initializer_list<std::pair<const char *, const char *>>{
+                 {"kp1_x100", "Channel 1 proportional gain, % of the period per C, x100."},
+                 {"ki1_x100", "Channel 1 integral gain, % of the period per (C s), x100."},
+                 {"kd1_x100", "Channel 1 derivative gain, % of the period s per C, x100."},
+                 {"kp2_x100", "Channel 2 proportional gain, % of the period per C, x100."},
+                 {"ki2_x100", "Channel 2 integral gain, % of the period per (C s), x100."},
+                 {"kd2_x100", "Channel 2 derivative gain, % of the period s per C, x100."}}) {
+            auto *gain = add_arg(*pct, name, VT_UINT64, description, true);
+            gain->set_min_uint64(0);
+            gain->set_max_uint64(UINT16_MAX);
+        }
     }
 
     add_signal(caps, "mode", "Current RLHT control mode.", VT_STRING);
@@ -622,14 +648,15 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
         case DeviceType::Rlht:
             profile.level = RLHT_CAP_LEVEL_1;
             // What Slice_RLHT main advertises (rlht_handlers.cpp GET_CAPS),
-            // less RLHT_CAP_ESTOP_COUNT: the canned bus's 19-byte GET_STATE
-            // carries no estop count. So the mock offers clear_watchdog_trip,
-            // clear_faults and set_pid_x1000 (ids 1..9, as conformance's
-            // per-type numbering wants), and FAULTS comes with REFUSES as the
-            // contracts require.
+            // less RLHT_CAP_ESTOP_COUNT, plus the percent gains: the canned
+            // bus's 19-byte GET_STATE carries no estop count. So the mock
+            // offers clear_watchdog_trip, clear_faults, set_pid_x1000 and
+            // set_pid_pct_x100 (ids 1..10, as conformance's per-type
+            // numbering wants), and FAULTS comes with REFUSES as the contracts
+            // require.
             profile.flags = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_CMD_WATCHDOG | RLHT_CAP_CLEAR_WATCHDOG_TRIP |
                             RLHT_CAP_REFUSES | RLHT_CAP_ESTOP_HOLD | RLHT_CAP_SETPOINT_LIMITS | RLHT_CAP_FAULTS |
-                            RLHT_CAP_WATCHDOG_LEASE | RLHT_CAP_PID_X1000;
+                            RLHT_CAP_WATCHDOG_LEASE | RLHT_CAP_PID_X1000 | RLHT_CAP_PID_PERCENT;
             break;
         case DeviceType::Dcmt:
             profile.level = DCMT_CAP_LEVEL_3;

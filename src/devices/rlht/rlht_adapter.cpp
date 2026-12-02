@@ -352,6 +352,34 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
         case 8:  // clear_faults: empty payload, operator-invoked only
             frame.opcode = BREAD_OP_CLEAR_FAULTS;
             break;
+        case 10: {  // set_pid_pct_x100: offered only with RLHT_CAP_PID_PERCENT
+            uint64_t gains[6] = {};
+            const char *names[6] = {"kp1_x100", "ki1_x100", "kd1_x100", "kp2_x100", "ki2_x100", "kd2_x100"};
+            for (int i = 0; i < 6; ++i) {
+                if (!get_arg_uint64(args, names[i], gains[i])) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
+                            "missing or invalid PID gain args (kp1/ki1/kd1/kp2/ki2/kd2_x100, all uint64)"};
+                }
+                if (gains[i] > UINT16_MAX) {
+                    return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,
+                            "PID gain values must be in [0, 65535]"};
+                }
+            }
+            rlht_set_pid_pct_t pct{};
+            pct.kp1_x100 = static_cast<uint16_t>(gains[0]);
+            pct.ki1_x100 = static_cast<uint16_t>(gains[1]);
+            pct.kd1_x100 = static_cast<uint16_t>(gains[2]);
+            pct.kp2_x100 = static_cast<uint16_t>(gains[3]);
+            pct.ki2_x100 = static_cast<uint16_t>(gains[4]);
+            pct.kd2_x100 = static_cast<uint16_t>(gains[5]);
+            // Packed by the contracts codec; 12 bytes always fit a fresh message.
+            crumbs_message_t msg;
+            crumbs_msg_init(&msg, RLHT_TYPE_ID, RLHT_OP_SET_PID_PCT);
+            (void)rlht_set_pid_pct_pack(&msg, &pct);
+            frame.opcode = RLHT_OP_SET_PID_PCT;
+            frame.payload.assign(msg.data, msg.data + msg.data_len);
+            break;
+        }
         default:
             return {false, anolis::deviceprovider::v1::Status::CODE_NOT_FOUND,
                     "unknown RLHT function_id " + std::to_string(function_id)};
@@ -379,11 +407,12 @@ AdapterCallResult call(crumbs::Session &session, const inventory::InventoryDevic
 // Each step is safe if another is lost (#195): a zero setpoint turns a closed
 // loop off on current firmware, open loop stops the PID driving the relays,
 // and zero duty leaves both open. Mode goes before duty because the slice
-// ignores set_open_duty_pct in closed loop. Firmware with
-// RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open loop as WRONG_MODE,
-// and keeps the setpoints it had: they heat at the next switch to closed
-// loop. That refusal counts as done only when both stored setpoints already
-// read 0 or less (#217).
+// ignores set_open_duty_pct in closed loop. Slice_RLHT since #97 accepts this
+// 0 / 0 set_setpoints in open loop. Earlier firmware with
+// RLHT_CAP_SETPOINT_LIMITS refuses it there as WRONG_MODE and keeps the
+// setpoints it had, which heat at the next switch to closed loop; that
+// refusal counts as done only when both stored setpoints already read 0 or
+// less (#217).
 std::vector<SafeOutputStep> safe_output_steps() {
     std::vector<SafeOutputStep> steps(3);
     steps[0].function_id = 2;

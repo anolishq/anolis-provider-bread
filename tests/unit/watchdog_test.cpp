@@ -314,8 +314,9 @@ TEST(WatchdogTest, OnlyTheCommandsThatCanMoveOrHeatFeedALease) {
                                                                RLHT_OP_SET_OPEN_DUTY, BREAD_OP_SET_WATCHDOG}) {
         EXPECT_TRUE(feeds_lease(DeviceType::Rlht, opcode)) << static_cast<int>(opcode);
     }
-    for (const uint8_t opcode : std::initializer_list<uint8_t>{RLHT_OP_SET_PID, RLHT_OP_SET_PERIODS,
-                                                               RLHT_OP_SET_TC_SELECT, BREAD_OP_CLEAR_WATCHDOG_TRIP}) {
+    for (const uint8_t opcode :
+         std::initializer_list<uint8_t>{RLHT_OP_SET_PID, RLHT_OP_SET_PID_PCT, RLHT_OP_SET_PERIODS,
+                                        RLHT_OP_SET_TC_SELECT, BREAD_OP_CLEAR_WATCHDOG_TRIP}) {
         EXPECT_FALSE(feeds_lease(DeviceType::Rlht, opcode)) << static_cast<int>(opcode);
     }
 }
