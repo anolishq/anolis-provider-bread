@@ -443,6 +443,33 @@ TEST(BreadInventoryTest, RlhtPidX1000OfferedOnlyWithTheX1000Cap) {
     EXPECT_NE(find_function(with, "set_pid_x10"), nullptr);
 }
 
+// #217: set_pid_pct_x100 (10) on RLHT only with RLHT_CAP_PID_PERCENT; the
+// ms-gain functions stay beside it, and their descriptions name ms units.
+TEST(BreadInventoryTest, RlhtPidPctOfferedOnlyWithThePercentCap) {
+    const uint32_t tuning = RLHT_CAP_BASELINE_FLAGS | RLHT_CAP_PID_TUNING | RLHT_CAP_PID_X1000;
+    const InventoryDevice without = queried_device(DeviceType::Rlht, tuning);
+    EXPECT_EQ(find_function(without, "set_pid_pct_x100"), nullptr);
+
+    const InventoryDevice with = queried_device(DeviceType::Rlht, tuning | RLHT_CAP_PID_PERCENT);
+    const auto *fn = find_function(with, "set_pid_pct_x100");
+    ASSERT_NE(fn, nullptr);
+    EXPECT_EQ(fn->function_id(), 10u);
+    EXPECT_EQ(fn->policy().category(), anolis::deviceprovider::v1::FunctionPolicy_Category_CATEGORY_CONFIG);
+    ASSERT_EQ(fn->args_size(), 6);
+    const char *names[] = {"kp1_x100", "ki1_x100", "kd1_x100", "kp2_x100", "ki2_x100", "kd2_x100"};
+    for (int i = 0; i < 6; ++i) {
+        const auto &arg = fn->args(i);
+        EXPECT_EQ(arg.name(), names[i]);
+        EXPECT_TRUE(arg.required()) << arg.name();
+        EXPECT_EQ(arg.min_uint64(), 0u) << arg.name();
+        EXPECT_EQ(arg.max_uint64(), 65535u) << arg.name();
+    }
+    EXPECT_NE(find_function(with, "set_pid_x1000"), nullptr);
+    EXPECT_NE(find_function(with, "set_pid_x1000")->description().find("ms"), std::string::npos);
+    EXPECT_NE(find_function(with, "set_pid_x10")->description().find("ms"), std::string::npos);
+    EXPECT_NE(fn->description().find("percent of the relay period"), std::string::npos);
+}
+
 // #217: the input signals only on DCMT firmware advertising DCMT_CAP_INPUTS.
 TEST(BreadInventoryTest, DcmtInputSignalsOfferedOnlyWithTheInputsCap) {
     const auto signals_of = [](const InventoryDevice &device) {

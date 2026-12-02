@@ -351,7 +351,7 @@ TEST(ShellTest, SupportsHelloInventoryAndHealth) {
         const auto response = session.send(describe);
         ASSERT_EQ(response.status().code(), anolis::deviceprovider::v1::Status::CODE_OK);
         EXPECT_EQ(response.describe_device().device().type_id(), "bread.rlht");
-        EXPECT_EQ(response.describe_device().capabilities().functions_size(), 9);
+        EXPECT_EQ(response.describe_device().capabilities().functions_size(), 10);
     }
 
     {

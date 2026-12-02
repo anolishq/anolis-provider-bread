@@ -591,6 +591,51 @@ TEST_F(RlhtAdapterTest, Call_SetPidX1000_SendsTwelveBytes) {
     EXPECT_EQ(too_large.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
 }
 
+// #217: set_pid_pct_x100 (10) sends SET_PID_PCT, byte for byte what the
+// contracts' rlht_send_set_pid_pct sends; above 65535 is refused, nothing sent.
+TEST_F(RlhtAdapterTest, Call_SetPidPct_SendsTheContractsPayload) {
+    const uint64_t gains[] = {2550u, 10u, 0u, 65535u, 300u, 7u};
+    const char *names[] = {"kp1_x100", "ki1_x100", "kd1_x100", "kp2_x100", "ki2_x100", "kd2_x100"};
+    ValueMap args;
+    for (int i = 0; i < 6; ++i) {
+        args[names[i]] = make_uint64_val(gains[i]);
+    }
+
+    const auto result = call(session, device, 10u, args);
+
+    ASSERT_TRUE(result.ok) << result.error_message;
+    const auto &frame = transport.sent_frames.at(0).second;
+    EXPECT_EQ(frame.opcode, RLHT_OP_SET_PID_PCT);
+    crumbs_message_t expected;
+    crumbs_msg_init(&expected, RLHT_TYPE_ID, RLHT_OP_SET_PID_PCT);
+    const rlht_set_pid_pct_t v{2550u, 10u, 0u, 65535u, 300u, 7u};
+    ASSERT_EQ(rlht_set_pid_pct_pack(&expected, &v), 0);
+    ASSERT_EQ(frame.payload.size(), RLHT_SET_PID_PCT_PAYLOAD_LEN);
+    EXPECT_EQ(frame.payload, std::vector<uint8_t>(expected.data, expected.data + expected.data_len));
+    for (int i = 0; i < 6; ++i) {
+        uint16_t sent = 0;
+        read_u16_le(frame.payload, 2 * static_cast<size_t>(i), sent);
+        EXPECT_EQ(sent, gains[i]) << names[i];
+    }
+
+    ValueMap missing = args;
+    missing.erase("ki2_x100");
+    crumbs::RawFrame unsent;
+    const auto incomplete = build_frame(10u, missing, unsent);
+    EXPECT_FALSE(incomplete.ok);
+    EXPECT_EQ(incomplete.error_code, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT);
+
+    for (const char *name : names) {
+        ValueMap big = args;
+        big[name] = make_uint64_val(65536u);
+        const size_t before = transport.sent_frames.size();
+        const auto too_large = call(session, device, 10u, big);
+        EXPECT_FALSE(too_large.ok) << name;
+        EXPECT_EQ(too_large.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE) << name;
+        EXPECT_EQ(transport.sent_frames.size(), before) << name;
+    }
+}
+
 TEST_F(RlhtAdapterTest, Call_SetPidX10_ValueTooLarge_ReturnsOutOfRange) {
     const auto args = make_args({
         {"kp1_x10", make_uint64_val(256u)},  // > 255

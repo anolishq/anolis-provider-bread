@@ -13,6 +13,22 @@ commit messages only.
 
 ## [Unreleased]
 
+### Added
+
+- RLHT `set_pid_pct_x100` (function 10, `CATEGORY_CONFIG`): PID gains in
+  percent of the relay period (SET_PID_PCT), offered where the firmware
+  advertises `RLHT_CAP_PID_PERCENT`. Its six arguments are each heater's
+  `kp`, `ki` and `kd` x100 (0-65535, so 0 to 655.35): kp in % of the period
+  per C, ki per (C s), kd in % s per C. The firmware keeps them across a
+  period change; whichever of `set_pid_x10`/`set_pid_x1000` and
+  `set_pid_pct_x100` came last sets the gains. The mock RLHT advertises the
+  capability, so it offers 10 functions.
+
+### Changed
+
+- `set_pid_x10` and `set_pid_x1000` now state their units: relay on-time in
+  ms, kp in ms/C, ki in ms/(C s), kd in ms s/C.
+
 ## [0.16.0] - 2026-12-01
 
 A minor release: one new DCMT function and a fuller mock RLHT. It works with

@@ -40,10 +40,12 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
     EXPECT_EQ(inventory_devices[0].descriptor.tags().count("i2c_address"), 0U);
     EXPECT_EQ(inventory_devices[1].descriptor.type_id(), "bread.dcmt");
 
-    // The seeded RLHT offers Slice_RLHT main's functions: ids 1..9, with
-    // clear_watchdog_trip, clear_faults and set_pid_x1000.
-    EXPECT_EQ(inventory_devices[0].capabilities.functions_size(), 9);
+    // The seeded RLHT offers Slice_RLHT main's functions and the percent
+    // gains: ids 1..10, with clear_watchdog_trip, clear_faults,
+    // set_pid_x1000 and set_pid_pct_x100.
+    EXPECT_EQ(inventory_devices[0].capabilities.functions_size(), 10);
     EXPECT_TRUE(inventory::function_exists(inventory_devices[0], 0, "set_pid_x1000"));
+    EXPECT_TRUE(inventory::function_exists(inventory_devices[0], 0, "set_pid_pct_x100"));
     // The seeded DCMT advertises closed-loop speed, latched faults and both
     // encoders, so it also gets set_speed_pid_x1000, clear_faults and
     // set_motor_modes.
