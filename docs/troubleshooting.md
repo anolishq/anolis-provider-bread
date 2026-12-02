@@ -306,13 +306,13 @@ logged and leaves the device at `STATE_FAULT`:
 Its health carries the same text in `metrics["safe_outputs"]`, and the other
 steps were still sent.
 
-RLHT firmware that advertises `RLHT_CAP_SETPOINT_LIMITS` refuses
-`set_setpoints` in open loop as `WRONG_MODE` when a setpoint is above 0, and
-keeps the setpoints it had. Before Slice_RLHT#97 it refused an all-off frame
-too; firmware since then accepts setpoints at or below 0 in open loop.
-They are not heating then, but they heat at the next switch to closed loop. If
-both read back 0 or less, the refusal counts as done (logged at INFO). If not,
-the step fails and names them:
+The safe outputs' `set_setpoints` step sends 0 / 0. Slice_RLHT firmware since
+#97 accepts that in either mode. Earlier firmware that advertises
+`RLHT_CAP_SETPOINT_LIMITS` refuses `set_setpoints` in open loop as
+`WRONG_MODE`, whatever the setpoints, and keeps the ones it had. They are not
+heating then, but they heat at the next switch to closed loop. On that
+firmware, if both read back 0 or less, the refusal counts as done (logged at
+INFO). If not, the step fails and names them:
 
 ```text
 [WARN] device rlht0: safe outputs not set: set_setpoints: RLHT SET command refused: WRONG_MODE; the device keeps setpoint1_c 80.0

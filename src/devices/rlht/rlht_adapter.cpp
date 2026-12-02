@@ -407,11 +407,12 @@ AdapterCallResult call(crumbs::Session &session, const inventory::InventoryDevic
 // Each step is safe if another is lost (#195): a zero setpoint turns a closed
 // loop off on current firmware, open loop stops the PID driving the relays,
 // and zero duty leaves both open. Mode goes before duty because the slice
-// ignores set_open_duty_pct in closed loop. Firmware with
-// RLHT_CAP_SETPOINT_LIMITS refuses set_setpoints in open loop as WRONG_MODE,
-// and keeps the setpoints it had: they heat at the next switch to closed
-// loop. That refusal counts as done only when both stored setpoints already
-// read 0 or less (#217).
+// ignores set_open_duty_pct in closed loop. Slice_RLHT since #97 accepts this
+// 0 / 0 set_setpoints in open loop. Earlier firmware with
+// RLHT_CAP_SETPOINT_LIMITS refuses it there as WRONG_MODE and keeps the
+// setpoints it had, which heat at the next switch to closed loop; that
+// refusal counts as done only when both stored setpoints already read 0 or
+// less (#217).
 std::vector<SafeOutputStep> safe_output_steps() {
     std::vector<SafeOutputStep> steps(3);
     steps[0].function_id = 2;
