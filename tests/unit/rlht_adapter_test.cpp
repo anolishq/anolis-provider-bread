@@ -533,7 +533,31 @@ TEST_F(RlhtAdapterTest, Call_SetSetpoints_OutOfRange_ReturnsOutOfRange) {
 
     EXPECT_FALSE(result.ok);
     EXPECT_EQ(result.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
-    EXPECT_EQ(result.error_message, "setpoint values must be in [-3276.8, 3276.7] C");
+    EXPECT_EQ(result.error_message, "setpoint values must be in [-3276.7, 3276.7] C");
+}
+
+// #285: -3276.8 C is deci -32768, BREAD_INVALID_I16, the "no reading"
+// sentinel, so it is refused; -3276.7 is the lowest setpoint sent.
+TEST_F(RlhtAdapterTest, Call_SetSetpoints_TheSentinelIsRefusedAndOneAboveIsSent) {
+    const auto sentinel = make_args({
+        {"setpoint1_c", make_double_val(-3276.8)},
+        {"setpoint2_c", make_double_val(0.0)},
+    });
+    const size_t before = transport.sent_frames.size();
+    const auto refused = call(session, device, 2u, sentinel);
+    EXPECT_FALSE(refused.ok);
+    EXPECT_EQ(refused.error_code, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE);
+    EXPECT_EQ(transport.sent_frames.size(), before);
+
+    const auto lowest = make_args({
+        {"setpoint1_c", make_double_val(0.0)},
+        {"setpoint2_c", make_double_val(-3276.7)},
+    });
+    const auto sent = call(session, device, 2u, lowest);
+    ASSERT_TRUE(sent.ok) << sent.error_message;
+    int16_t sp2 = 0;
+    read_i16_le(transport.sent_frames.back().second.payload, 2u, sp2);
+    EXPECT_EQ(sp2, -32767);
 }
 
 TEST_F(RlhtAdapterTest, Call_SetPidX10_ValidArgs_SendsSixBytes) {

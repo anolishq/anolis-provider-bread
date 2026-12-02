@@ -13,6 +13,13 @@ commit messages only.
 
 ## [Unreleased]
 
+### Fixed
+
+- RLHT `set_setpoints` now declares and enforces a minimum of -3276.7 C
+  per setpoint, not -3276.8. -3276.8 is deci -32768, `BREAD_INVALID_I16`,
+  the "no reading" sentinel, so a setpoint sent at the old minimum read back
+  as 0.0 with `QUALITY_FAULT`; it is now `OUT_OF_RANGE` and not sent (#285).
+
 ## [0.17.0] - 2026-12-01
 
 A minor release: one new RLHT function. It works with the same firmware as
