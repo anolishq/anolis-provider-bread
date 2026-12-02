@@ -176,7 +176,7 @@ The device is still added to the inventory. The impact depends on the device typ
 
 | Device | Baseline flags | Practical impact |
 |--------|----------------|-----------------|
-| RLHT | Mode, setpoint, PID, period, TC select and open-duty control only | `clear_watchdog_trip`, `clear_faults`, `set_pid_x1000` and the `estop_count` and `faults` signals absent from `DescribeDevice`; the command watchdog is not armed |
+| RLHT | Mode, setpoint, PID, period, TC select and open-duty control only | `clear_watchdog_trip`, `clear_faults`, `set_pid_x1000`, `set_pid_pct_x100` and the `estop_count` and `faults` signals absent from `DescribeDevice`; the command watchdog is not armed |
 | DCMT | `OPEN_LOOP \| BRAKE_CONTROL` only | Closed-loop control functions absent from `DescribeDevice`; the command watchdog is not armed |
 
 For DCMT, falling back to baseline offers `set_open_loop`, `set_brake` and `set_mode` (`open_loop` only). `set_setpoint`, `set_motor_modes`, the closed-loop modes, `set_pid_x1000`, `set_speed_pid_x1000`, `set_speed_ff`, `clear_watchdog_trip` and `clear_faults` are absent until the provider restarts and its caps query succeeds.
@@ -307,7 +307,9 @@ Its health carries the same text in `metrics["safe_outputs"]`, and the other
 steps were still sent.
 
 RLHT firmware that advertises `RLHT_CAP_SETPOINT_LIMITS` refuses
-`set_setpoints` in open loop as `WRONG_MODE`, and keeps the setpoints it had.
+`set_setpoints` in open loop as `WRONG_MODE` when a setpoint is above 0, and
+keeps the setpoints it had. Before Slice_RLHT#97 it refused an all-off frame
+too; firmware since then accepts setpoints at or below 0 in open loop.
 They are not heating then, but they heat at the next switch to closed loop. If
 both read back 0 or less, the refusal counts as done (logged at INFO). If not,
 the step fails and names them:
