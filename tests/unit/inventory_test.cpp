@@ -70,10 +70,10 @@ TEST(StubInventoryTest, BuildsSeedInventoryForConfiguredDevices) {
     ASSERT_NE(set_setpoints, nullptr);
     ASSERT_EQ(set_setpoints->args_size(), 2);
     EXPECT_EQ(set_setpoints->args(0).name(), "setpoint1_c");
-    EXPECT_EQ(set_setpoints->args(0).min_double(), -3276.8);
+    EXPECT_EQ(set_setpoints->args(0).min_double(), -3276.7);
     EXPECT_EQ(set_setpoints->args(0).max_double(), 3276.7);
     EXPECT_EQ(set_setpoints->args(1).name(), "setpoint2_c");
-    EXPECT_EQ(set_setpoints->args(1).min_double(), -3276.8);
+    EXPECT_EQ(set_setpoints->args(1).min_double(), -3276.7);
     EXPECT_EQ(set_setpoints->args(1).max_double(), 3276.7);
 
     const auto *set_open_duty = find_fn(rlht_caps, "set_open_duty_pct");

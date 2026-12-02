@@ -236,11 +236,13 @@ AdapterCallResult build_frame(uint32_t function_id, const ValueMap &args, crumbs
                 return {false, anolis::deviceprovider::v1::Status::CODE_INVALID_ARGUMENT,
                         "setpoint values must be finite (not NaN or +/-Inf)"};
             }
-            constexpr double kMinSetpointC = static_cast<double>(INT16_MIN) / 10.0;
+            // INT16_MIN (-3276.8 C) is BREAD_INVALID_I16, the "no reading"
+            // sentinel: a setpoint sent as it would read back as a fault (#285).
+            constexpr double kMinSetpointC = static_cast<double>(INT16_MIN + 1) / 10.0;
             constexpr double kMaxSetpointC = static_cast<double>(INT16_MAX) / 10.0;
             if (sp1 < kMinSetpointC || sp1 > kMaxSetpointC || sp2 < kMinSetpointC || sp2 > kMaxSetpointC) {
                 return {false, anolis::deviceprovider::v1::Status::CODE_OUT_OF_RANGE,  // §8.3 [L2]
-                        "setpoint values must be in [-3276.8, 3276.7] C"};
+                        "setpoint values must be in [-3276.7, 3276.7] C"};
             }
             const auto sp1_deci = std::llround(sp1 * 10.0);
             const auto sp2_deci = std::llround(sp2 * 10.0);

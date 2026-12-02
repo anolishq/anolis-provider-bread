@@ -162,10 +162,10 @@ CapabilitySet build_rlht_capabilities(uint32_t flags) {
         auto *set_setpoints =
             add_function(caps, 2, "set_setpoints", "Set RLHT channel temperature setpoints.", CAT_CONFIG);
         auto *sp1_arg = add_arg(*set_setpoints, "setpoint1_c", VT_DOUBLE, "Channel 1 target temperature.", true, "C");
-        sp1_arg->set_min_double(-3276.8);
+        sp1_arg->set_min_double(-3276.7);
         sp1_arg->set_max_double(3276.7);
         auto *sp2_arg = add_arg(*set_setpoints, "setpoint2_c", VT_DOUBLE, "Channel 2 target temperature.", true, "C");
-        sp2_arg->set_min_double(-3276.8);
+        sp2_arg->set_min_double(-3276.7);
         sp2_arg->set_max_double(3276.7);
     }
 
