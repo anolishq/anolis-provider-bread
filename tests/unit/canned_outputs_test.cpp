@@ -148,14 +148,39 @@ TEST_F(CannedOutputsTest, AnRlhtRefusesAPositiveSetpointOutsideClosedLoop) {
     EXPECT_DOUBLE_EQ(signal(kept, "setpoint2_c").double_value(), sp2);
 
     ValueMap off;
-    off["setpoint1_c"] = make_double_val(0.0);
+    off["setpoint1_c"] = make_double_val(-2.0);
     off["setpoint2_c"] = make_double_val(-1.0);
     EXPECT_TRUE(rlht::call(*session, rlht, 2u, off).ok);
+    AdapterReadResult stored = rlht::read_signals(*session, rlht, {"setpoint1_c", "setpoint2_c"});
+    ASSERT_TRUE(stored.ok) << stored.error_message;
+    EXPECT_DOUBLE_EQ(signal(stored, "setpoint1_c").double_value(), -2.0);
+    EXPECT_DOUBLE_EQ(signal(stored, "setpoint2_c").double_value(), -1.0);
 
     ValueMap mode;
     mode["mode"] = make_string_val("closed_loop");
     ASSERT_TRUE(rlht::call(*session, rlht, 1u, mode).ok);
     EXPECT_TRUE(rlht::call(*session, rlht, 2u, positive).ok);
+}
+
+// As Slice_RLHT since #95, entering open loop zeroes both setpoints, so a
+// readback after the heater is turned off shows 0 as the board does.
+TEST_F(CannedOutputsTest, AnRlhtZeroesItsSetpointsOnEnteringOpenLoop) {
+    ValueMap closed;
+    closed["mode"] = make_string_val("closed_loop");
+    ASSERT_TRUE(rlht::call(*session, rlht, 1u, closed).ok);
+    ValueMap setpoints;
+    setpoints["setpoint1_c"] = make_double_val(50.0);
+    setpoints["setpoint2_c"] = make_double_val(12.5);
+    ASSERT_TRUE(rlht::call(*session, rlht, 2u, setpoints).ok);
+
+    ValueMap open;
+    open["mode"] = make_string_val("open_loop");
+    ASSERT_TRUE(rlht::call(*session, rlht, 1u, open).ok);
+
+    AdapterReadResult after = rlht::read_signals(*session, rlht, {"setpoint1_c", "setpoint2_c"});
+    ASSERT_TRUE(after.ok) << after.error_message;
+    EXPECT_DOUBLE_EQ(signal(after, "setpoint1_c").double_value(), 0.0);
+    EXPECT_DOUBLE_EQ(signal(after, "setpoint2_c").double_value(), 0.0);
 }
 
 // #222: the on-times and thermocouple selections come from the same GET_STATE
