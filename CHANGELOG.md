@@ -20,9 +20,10 @@ commit messages only.
   `RLHT_CAP_SETPOINT_LIMITS` does, and accepts two at or below 0 there, as
   firmware since feastorg/Slice_RLHT#97 does (#281). A mock check that sets
   a positive setpoint in open loop now sees the refusal the real board gives.
-- The mock RLHT zeroes both setpoints on entering open loop, as Slice_RLHT
-  does since feastorg/Slice_RLHT#95, so a readback after the heater is turned
-  off shows 0.
+- The mock RLHT zeroes both setpoints on entering open loop from another
+  mode, as Slice_RLHT does since feastorg/Slice_RLHT#95, so a readback after
+  the heater is turned off shows 0. A SET_MODE open while already open leaves
+  them.
 
 ## [0.17.0] - 2026-12-01
 

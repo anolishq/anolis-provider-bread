@@ -256,12 +256,13 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
         dev.dcmt_mode1 = message.data[0];
         dev.dcmt_mode2 = message.data[1];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_MODE && message.data_len >= 1) {
-        dev.rlht_mode = message.data[0];
-        // As Slice_RLHT since #95: entering open loop zeroes both setpoints.
-        if (dev.rlht_mode != RLHT_MODE_CLOSED_LOOP) {
+        // As Slice_RLHT since #95: entering open loop from another mode zeroes
+        // both setpoints; a SET_MODE open while already open leaves them.
+        if (message.data[0] == RLHT_MODE_OPEN_LOOP && dev.rlht_mode != RLHT_MODE_OPEN_LOOP) {
             dev.rlht_sp1_deci_c = 0;
             dev.rlht_sp2_deci_c = 0;
         }
+        dev.rlht_mode = message.data[0];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4) {
         dev.rlht_sp1_deci_c = read_i16_le(message.data);
         dev.rlht_sp2_deci_c = read_i16_le(message.data + 2);

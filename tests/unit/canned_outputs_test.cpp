@@ -181,6 +181,17 @@ TEST_F(CannedOutputsTest, AnRlhtZeroesItsSetpointsOnEnteringOpenLoop) {
     ASSERT_TRUE(after.ok) << after.error_message;
     EXPECT_DOUBLE_EQ(signal(after, "setpoint1_c").double_value(), 0.0);
     EXPECT_DOUBLE_EQ(signal(after, "setpoint2_c").double_value(), 0.0);
+
+    // Already open: another SET_MODE open is not an entry and leaves them.
+    ValueMap off;
+    off["setpoint1_c"] = make_double_val(-2.0);
+    off["setpoint2_c"] = make_double_val(-1.0);
+    ASSERT_TRUE(rlht::call(*session, rlht, 2u, off).ok);
+    ASSERT_TRUE(rlht::call(*session, rlht, 1u, open).ok);
+    AdapterReadResult again = rlht::read_signals(*session, rlht, {"setpoint1_c", "setpoint2_c"});
+    ASSERT_TRUE(again.ok) << again.error_message;
+    EXPECT_DOUBLE_EQ(signal(again, "setpoint1_c").double_value(), -2.0);
+    EXPECT_DOUBLE_EQ(signal(again, "setpoint2_c").double_value(), -1.0);
 }
 
 // #222: the on-times and thermocouple selections come from the same GET_STATE
