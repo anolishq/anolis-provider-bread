@@ -209,6 +209,15 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
         status = CRUMBS_ACK_REFUSED;
         reason = BREAD_REFUSE_WRONG_MODE;
     }
+    // Slice_RLHT with RLHT_CAP_SETPOINT_LIMITS, as the mock advertises:
+    // outside closed loop a setpoint above 0 refuses the frame, storing
+    // neither; two at or below 0 are off and accepted (Slice_RLHT#97).
+    if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4 &&
+        dev.rlht_mode != RLHT_MODE_CLOSED_LOOP &&
+        (read_i16_le(message.data) > 0 || read_i16_le(message.data + 2) > 0)) {
+        status = CRUMBS_ACK_REFUSED;
+        reason = BREAD_REFUSE_WRONG_MODE;
+    }
     if (!dev.next_outcomes.empty()) {
         status = dev.next_outcomes.front().first;
         reason = dev.next_outcomes.front().second;

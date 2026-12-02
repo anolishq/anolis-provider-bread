@@ -13,6 +13,14 @@ commit messages only.
 
 ## [Unreleased]
 
+### Changed
+
+- The mock RLHT refuses `set_setpoints` with a setpoint above 0 outside
+  closed loop as `WRONG_MODE`, storing neither, as Slice_RLHT with
+  `RLHT_CAP_SETPOINT_LIMITS` does, and accepts two at or below 0 there, as
+  firmware since feastorg/Slice_RLHT#97 does (#281). A mock check that sets
+  a positive setpoint in open loop now sees the refusal the real board gives.
+
 ## [0.17.0] - 2026-12-01
 
 A minor release: one new RLHT function. It works with the same firmware as

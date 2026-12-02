@@ -126,6 +126,38 @@ TEST_F(CannedOutputsTest, AnRlhtReportsTheModeAndSetpointsItIsSent) {
     EXPECT_DOUBLE_EQ(signal(after, "setpoint2_c").double_value(), 12.5);
 }
 
+// #281: as Slice_RLHT with RLHT_CAP_SETPOINT_LIMITS, the mock RLHT refuses a
+// setpoint above 0 outside closed loop as WRONG_MODE, storing neither, and
+// accepts two at or below 0 there (Slice_RLHT#97). Closed loop takes any.
+TEST_F(CannedOutputsTest, AnRlhtRefusesAPositiveSetpointOutsideClosedLoop) {
+    AdapterReadResult before = rlht::read_signals(*session, rlht, {"mode", "setpoint1_c", "setpoint2_c"});
+    ASSERT_TRUE(before.ok) << before.error_message;
+    ASSERT_EQ(signal(before, "mode").string_value(), "open_loop");
+    const double sp1 = signal(before, "setpoint1_c").double_value();
+    const double sp2 = signal(before, "setpoint2_c").double_value();
+
+    ValueMap positive;
+    positive["setpoint1_c"] = make_double_val(0.0);
+    positive["setpoint2_c"] = make_double_val(50.0);
+    const AdapterCallResult refused = rlht::call(*session, rlht, 2u, positive);
+    EXPECT_FALSE(refused.ok);
+    EXPECT_NE(refused.error_message.find("WRONG_MODE"), std::string::npos) << refused.error_message;
+    AdapterReadResult kept = rlht::read_signals(*session, rlht, {"setpoint1_c", "setpoint2_c"});
+    ASSERT_TRUE(kept.ok) << kept.error_message;
+    EXPECT_DOUBLE_EQ(signal(kept, "setpoint1_c").double_value(), sp1);
+    EXPECT_DOUBLE_EQ(signal(kept, "setpoint2_c").double_value(), sp2);
+
+    ValueMap off;
+    off["setpoint1_c"] = make_double_val(0.0);
+    off["setpoint2_c"] = make_double_val(-1.0);
+    EXPECT_TRUE(rlht::call(*session, rlht, 2u, off).ok);
+
+    ValueMap mode;
+    mode["mode"] = make_string_val("closed_loop");
+    ASSERT_TRUE(rlht::call(*session, rlht, 1u, mode).ok);
+    EXPECT_TRUE(rlht::call(*session, rlht, 2u, positive).ok);
+}
+
 // #222: the on-times and thermocouple selections come from the same GET_STATE
 // read as the other RLHT signals, through the real CRUMBS decode.
 TEST_F(CannedOutputsTest, AnRlhtReportsItsOnTimesAndTheThermocouplesItIsSent) {
