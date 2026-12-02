@@ -306,8 +306,8 @@ logged and leaves the device at `STATE_FAULT`:
 Its health carries the same text in `metrics["safe_outputs"]`, and the other
 steps were still sent.
 
-The safe outputs' `set_setpoints` step sends 0 / 0. Slice_RLHT firmware since
-#97 accepts that in either mode. Earlier firmware that advertises
+The safe outputs' `set_setpoints` step sends 0 / 0, which Slice_RLHT firmware
+since Slice_RLHT#97 accepts in either mode. Earlier firmware that advertises
 `RLHT_CAP_SETPOINT_LIMITS` refuses `set_setpoints` in open loop as
 `WRONG_MODE`, whatever the setpoints, and keeps the ones it had. They are not
 heating then, but they heat at the next switch to closed loop. On that
