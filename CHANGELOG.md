@@ -13,6 +13,21 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
+A minor release: one new RLHT function. It works with the same firmware as
+0.16.0 (RLHT module major 1, DCMT major 5).
+
+Upgrade notes:
+
+- `set_pid_pct_x100` is offered only where the RLHT firmware advertises
+  `RLHT_CAP_PID_PERCENT`, which Slice_RLHT `main` does from 8be2ca3
+  (feastorg/Slice_RLHT#99). On earlier firmware it is absent, and a caller
+  keeps the ms gains: `set_pid_x1000` where `RLHT_CAP_PID_X1000` is
+  advertised, else `set_pid_x10`.
+- The mock RLHT now offers 10 functions, so a check that counts the mock's
+  functions needs updating.
+
 ### Added
 
 - RLHT `set_pid_pct_x100` (function 10, `CATEGORY_CONFIG`): PID gains in
@@ -30,6 +45,11 @@ commit messages only.
   `RLHT_CAP_PID_PERCENT`. RLHT and DCMT module majors are unchanged.
 - `set_pid_x10` and `set_pid_x1000` now state their units: relay on-time in
   ms, kp in ms/C, ki in ms/(C s), kd in ms s/C.
+- `docs/troubleshooting.md`: the safe outputs' 0 / 0 `set_setpoints` is
+  accepted in open loop by Slice_RLHT firmware since feastorg/Slice_RLHT#97,
+  so its `WRONG_MODE` warning appears only on earlier firmware with
+  `RLHT_CAP_SETPOINT_LIMITS`. `set_pid_pct_x100` joins the caps-gated
+  functions in the baseline-fallback table.
 
 ## [0.16.0] - 2026-12-01
 
