@@ -648,8 +648,8 @@ CapabilityProfile make_seeded_capability_profile(DeviceType type) {
         case DeviceType::Rlht:
             profile.level = RLHT_CAP_LEVEL_1;
             // What Slice_RLHT main advertises (rlht_handlers.cpp GET_CAPS),
-            // less RLHT_CAP_ESTOP_COUNT, plus the percent gains: the canned
-            // bus's 19-byte GET_STATE carries no estop count. So the mock
+            // less RLHT_CAP_ESTOP_COUNT: the canned bus's 19-byte GET_STATE
+            // carries no estop count. So the mock
             // offers clear_watchdog_trip, clear_faults, set_pid_x1000 and
             // set_pid_pct_x100 (ids 1..10, as conformance's per-type
             // numbering wants), and FAULTS comes with REFUSES as the contracts
