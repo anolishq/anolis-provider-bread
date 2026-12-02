@@ -13,6 +13,18 @@ commit messages only.
 
 ## [Unreleased]
 
+### Changed
+
+- The mock RLHT refuses `set_setpoints` with a setpoint above 0 outside
+  closed loop as `WRONG_MODE`, storing neither, as Slice_RLHT with
+  `RLHT_CAP_SETPOINT_LIMITS` does, and accepts two at or below 0 there, as
+  firmware since feastorg/Slice_RLHT#97 does (#281). A mock check that sets
+  a positive setpoint in open loop now sees the refusal the real board gives.
+- The mock RLHT zeroes both setpoints on entering open loop from another
+  mode, as Slice_RLHT does since feastorg/Slice_RLHT#95, so a readback after
+  the heater is turned off shows 0. A SET_MODE open while already open leaves
+  them.
+
 ### Fixed
 
 - RLHT `set_setpoints` now declares and enforces a minimum of -3276.7 C

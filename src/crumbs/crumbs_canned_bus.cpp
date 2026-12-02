@@ -178,8 +178,10 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
     // The write is a fully-encoded CRUMBS request frame; decode it to learn the
     // request (SET_REPLY records which reply to stage; SET_WATCHDOG updates the
     // simulated arming state and, as on latching firmware, leaves a trip in
-    // place; an empty CLEAR_WATCHDOG_TRIP releases it). Any other control write is
-    // simply accepted.
+    // place; an empty CLEAR_WATCHDOG_TRIP releases it). A control write is
+    // accepted unless the firmware would refuse it for the mode: a DCMT
+    // open-loop PWM for a closed-loop motor, or an RLHT setpoint above 0 outside
+    // closed loop.
     crumbs_message_t message{};
     if (crumbs_decode_message(tx_data, tx_len, &message, nullptr) != 0) {
         return;
@@ -206,6 +208,18 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
     if (dev.type_id == DCMT_TYPE_ID && message.opcode == DCMT_OP_SET_OPEN_LOOP && message.data_len >= 4 &&
         ((dev.dcmt_mode1 != DCMT_MODE_OPEN_LOOP && read_i16_le(message.data) != 0) ||
          (dev.dcmt_mode2 != DCMT_MODE_OPEN_LOOP && read_i16_le(message.data + 2) != 0))) {
+        status = CRUMBS_ACK_REFUSED;
+        reason = BREAD_REFUSE_WRONG_MODE;
+    }
+    // Slice_RLHT with RLHT_CAP_SETPOINT_LIMITS, as the mock advertises:
+    // outside closed loop a setpoint above 0 refuses the frame, storing
+    // neither; two at or below 0 are off and accepted (Slice_RLHT#97). The
+    // mock seeds open loop, so a caller sets closed loop first to send a
+    // positive setpoint; ADPP conformance's bounds test does, through
+    // set_mode (function 1, base value closed_loop) before set_setpoints.
+    if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4 &&
+        dev.rlht_mode != RLHT_MODE_CLOSED_LOOP &&
+        (read_i16_le(message.data) > 0 || read_i16_le(message.data + 2) > 0)) {
         status = CRUMBS_ACK_REFUSED;
         reason = BREAD_REFUSE_WRONG_MODE;
     }
@@ -242,6 +256,12 @@ void CrumbsCannedBus::apply_write(uint8_t address, const uint8_t *tx_data, size_
         dev.dcmt_mode1 = message.data[0];
         dev.dcmt_mode2 = message.data[1];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_MODE && message.data_len >= 1) {
+        // As Slice_RLHT since #95: entering open loop from another mode zeroes
+        // both setpoints; a SET_MODE open while already open leaves them.
+        if (message.data[0] == RLHT_MODE_OPEN_LOOP && dev.rlht_mode != RLHT_MODE_OPEN_LOOP) {
+            dev.rlht_sp1_deci_c = 0;
+            dev.rlht_sp2_deci_c = 0;
+        }
         dev.rlht_mode = message.data[0];
     } else if (dev.type_id == RLHT_TYPE_ID && message.opcode == RLHT_OP_SET_SETPOINTS && message.data_len >= 4) {
         dev.rlht_sp1_deci_c = read_i16_le(message.data);
