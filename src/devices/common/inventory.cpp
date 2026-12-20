@@ -477,8 +477,15 @@ CapabilitySet build_dcmt_capabilities(uint32_t flags) {
     add_signal(caps, "motor2_mode", "Motor 2 control mode.", VT_STRING);
     add_signal(caps, "motor1_target", "Motor 1 target value.", VT_INT64);
     add_signal(caps, "motor2_target", "Motor 2 target value.", VT_INT64);
-    add_signal(caps, "motor1_value", "Motor 1 measured value.", VT_INT64);
-    add_signal(caps, "motor2_value", "Motor 2 measured value.", VT_INT64);
+    // Open loop has no measurement to report: a stalled or unplugged motor
+    // reads the same PWM as a turning one.
+    for (const int motor : {1, 2}) {
+        add_signal(caps, std::format("motor{}_value", motor),
+                   std::format("Motor {}: in open loop, the PWM the board applies, which does not show that the "
+                               "motor turns; in closed loop, the encoder position or speed.",
+                               motor),
+                   VT_INT64);
+    }
     add_signal(caps, "motor1_brake", "Motor 1 brake state.", VT_BOOL);
     add_signal(caps, "motor2_brake", "Motor 2 brake state.", VT_BOOL);
     add_signal(caps, "estop", "Emergency stop state.", VT_BOOL);

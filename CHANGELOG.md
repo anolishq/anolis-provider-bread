@@ -15,6 +15,10 @@ commit messages only.
 
 ### Changed
 
+- `motor1_value` and `motor2_value` no longer describe themselves as measured
+  in every mode. In open loop they are the PWM the board applies, so a stalled
+  motor reads the same as a turning one (anolishq/anolis#254). Only the
+  description changes.
 - The mock RLHT refuses `set_setpoints` with a setpoint above 0 outside
   closed loop as `WRONG_MODE`, storing neither, as Slice_RLHT with
   `RLHT_CAP_SETPOINT_LIMITS` does, and accepts two at or below 0 there, as
