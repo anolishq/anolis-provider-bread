@@ -23,6 +23,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       cpp: ${{ steps.cppfilter.outputs.cpp }}
       docs: ${{ steps.docsfilter.outputs.docs }}
+      release: ${{ steps.releasefilter.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
@@ -65,6 +66,39 @@ jobs:
               - '.markdownlint.jsonc'
               - '.github/workflows/ci.yml'
               - 'doc-schemas.json'
+      # What can break a release without breaking the jobs below: the release
+      # workflows, and how the shipped binaries are built. A version bump changes
+      # CMakeLists.txt, so each release is rehearsed before its tag.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: releasefilter
+        with:
+          filters: |
+            release:
+              - '.github/workflows/release.yml'
+              - '.github/workflows/release-build.yml'
+              - '.github/workflows/ci.yml'
+              - 'CMakeLists.txt'
+              - 'CMakePresets.json'
+              - 'cmake/**'
+              - 'triplets/**'
+              - 'vcpkg.json'
+              - 'vcpkg-configuration.json'
+
+  release-build:
+    name: Release build
+    needs: [changes]
+    if: needs.changes.outputs.release == 'true'
+    uses: ./.github/workflows/release-build.yml
+    secrets: inherit
+
+  # Everything a release does with those binaries, except publishing it.
+  release-dry-run:
+    name: Release dry run
+    needs: [release-build]
+    uses: anolishq/.github/.github/workflows/provider-release.yml@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3
+    with:
+      version: ${{ needs.release-build.outputs.version }}
+      dry-run: true
 
   docs:
     name: Docs
@@ -291,6 +325,8 @@ jobs:
     needs:
       - changes
       - docs
+      - release-build
+      - release-dry-run
       - no-hardware-linux
       - no-hardware-windows
       - provider-conformance

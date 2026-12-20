@@ -1,0 +1,74 @@
+name: Release build
+
+# Builds and tests the binaries a release ships, one per architecture, and
+# uploads each as an artifact for anolishq/.github's provider-release.yml.
+# release.yml calls it for a tag, and ci.yml for the dry run.
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: "The version in CMakeLists.txt"
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (linux-${{ matrix.arch }})
+    # Release binaries link libc and libstdc++ dynamically from the runner; the
+    # deployed Pi is Debian 13 trixie (glibc 2.41).
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            preset: ci-linux-release
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            preset: ci-linux-arm64-release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Read the version
+        id: version
+        run: |
+          version="$(sed -nE 's/^project\(.* VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+          [ -n "$version" ] || { echo "::error::no project VERSION in CMakeLists.txt"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++
+
+      - name: Setup vcpkg
+        uses: anolishq/.github/.github/actions/setup-vcpkg@b58b9bb03d10b2930fd752f9407aebdabb167bbc # v3.6
+        with:
+          r2-endpoint: ${{ vars.VCPKG_R2_ENDPOINT }}
+          r2-bucket: ${{ vars.VCPKG_R2_BUCKET }}
+          r2-read-access-key-id: ${{ secrets.VCPKG_R2_READ_ACCESS_KEY_ID }}
+          r2-read-secret-access-key: ${{ secrets.VCPKG_R2_READ_SECRET_ACCESS_KEY }}
+          r2-write-access-key-id: ${{ secrets.VCPKG_R2_WRITE_ACCESS_KEY_ID }}
+          r2-write-secret-access-key: ${{ secrets.VCPKG_R2_WRITE_SECRET_ACCESS_KEY }}
+
+      - name: Build
+        run: |
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: anolis-provider-bread-linux-${{ matrix.arch }}
+          path: build/${{ matrix.preset }}/anolis-provider-bread
+          retention-days: 7
+          if-no-files-found: error
