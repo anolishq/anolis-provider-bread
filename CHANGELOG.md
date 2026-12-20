@@ -15,6 +15,11 @@ commit messages only.
 
 ### Changed
 
+- A release appears only once all its files are attached. It used to be
+  published first, and `SHA256SUMS` left out the arm64 tarball until a later
+  step replaced it, so an arm64 install in between failed.
+- Releases no longer include `manifest.json` and `manifest-linux-arm64.json`.
+  `SHA256SUMS` has the same checksums.
 - `motor1_value` and `motor2_value` no longer describe themselves as measured
   in every mode. In open loop they are the PWM the board applies, so a stalled
   motor reads the same as a turning one (anolishq/anolis#254). Only the
