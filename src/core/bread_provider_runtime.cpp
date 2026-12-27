@@ -7,6 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/health.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/types.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
@@ -18,7 +21,6 @@
 #include "devices/common/set_confirm.hpp"
 #include "devices/common/watchdog.hpp"
 #include "logging/logger.hpp"
-#include "protocol.pb.h"
 
 #ifndef ANOLIS_PROVIDER_BREAD_VERSION
 #define ANOLIS_PROVIDER_BREAD_VERSION "0.0.0"
