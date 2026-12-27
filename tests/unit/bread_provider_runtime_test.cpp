@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "anolis/deviceprovider/v1/health.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
