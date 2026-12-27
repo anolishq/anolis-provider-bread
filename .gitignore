@@ -60,3 +60,6 @@ planning/
 
 # Logs
 *.log
+
+# vcpkg
+vcpkg_installed/
