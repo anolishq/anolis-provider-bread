@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/health.pb.h"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
@@ -18,7 +19,6 @@
 #include "crumbs/session.hpp"
 #include "devices/common/adapter_helpers.hpp"
 #include "devices/common/device_type.hpp"
-#include "protocol.pb.h"
 
 extern "C" {
 #include <bread/bread_watchdog.h>

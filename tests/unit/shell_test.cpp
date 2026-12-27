@@ -7,7 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "protocol.pb.h"
+#include "anolis/deviceprovider/v1/envelope.pb.h"
+#include "anolis/deviceprovider/v1/health.pb.h"
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/value.pb.h"
 
 #ifdef _WIN32
 #include <windows.h>

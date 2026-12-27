@@ -57,8 +57,8 @@ find_package(Protobuf REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 
 include(FetchContent)
-# The shared SDK owns the anolis-protocol pin + the `adpp_proto` re-export (and the
-# `protocol.pb.h` shim), so bread no longer declares them — a second `adpp_proto`
+# The shared SDK owns the anolis-protocol pin + the `adpp_proto` re-export, so
+# bread no longer declares them — a second `adpp_proto`
 # target / divergent pin would be a hard error. Consumed as source (pinned release
 # tarball); local dev overrides with -DFETCHCONTENT_SOURCE_DIR_ANOLIS_PROVIDER_SDK=<path>.
 FetchContent_Declare(

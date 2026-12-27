@@ -22,8 +22,10 @@
 #include <string>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/deviceprovider/v1/telemetry.pb.h"
+#include "anolis/deviceprovider/v1/value.pb.h"
 #include "crumbs/session.hpp"
-#include "protocol.pb.h"
 
 namespace anolis_provider_bread {
 

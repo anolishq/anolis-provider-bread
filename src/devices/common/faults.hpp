@@ -16,9 +16,9 @@
 #include <string>
 #include <vector>
 
+#include "anolis/deviceprovider/v1/telemetry.pb.h"
 #include "crumbs/session.hpp"
 #include "devices/common/inventory.hpp"
-#include "protocol.pb.h"
 
 namespace anolis_provider_bread::faults {
 
