@@ -195,6 +195,26 @@ TEST_F(KeepaliveTest, FeedsALeaseWithSetWatchdog) {
     }
 }
 
+// #306: a call holds its own device's feed, not the others', and a feed that
+// came due meanwhile goes out as soon as the call is over.
+TEST_F(KeepaliveTest, AHeldDeviceIsFedAgainOnceReleasedAndTheOthersThroughout) {
+    const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
+    Keepalive keepalive(*session_, devices_, milliseconds{30000}, armed);
+
+    keepalive.hold("dcmt0");
+    for (Clock::time_point now = armed; now <= armed + milliseconds{1000}; now += milliseconds{5}) {
+        const auto next = keepalive.tick(now);
+        ASSERT_TRUE(next.has_value()) << "a held device ended the keepalive";
+        EXPECT_GT(*next, now);
+    }
+    EXPECT_TRUE(transport_->sent_to(kDcmt).empty());
+    EXPECT_FALSE(transport_->sent_to(kRlht).empty());
+
+    keepalive.release("dcmt0");
+    keepalive.tick(armed + milliseconds{1005});
+    EXPECT_EQ(transport_->sent_to(kDcmt).size(), 1U);
+}
+
 // #217: the setting without the capability is not a lease, so the keepalive
 // polls as before; a 2-byte SET_WATCHDOG would clear a trip on firmware
 // without the latching trip.

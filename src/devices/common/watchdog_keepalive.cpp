@@ -64,6 +64,19 @@ void Keepalive::contacted(const std::string &device_id, Clock::time_point now) {
     }
 }
 
+void Keepalive::hold(const std::string &device_id) { set_held(device_id, true); }
+
+void Keepalive::release(const std::string &device_id) { set_held(device_id, false); }
+
+void Keepalive::set_held(const std::string &device_id, bool held) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    for (auto &fed : fed_) {
+        if (fed.device.descriptor.device_id() == device_id) {
+            fed.held = held;
+        }
+    }
+}
+
 std::optional<Keepalive::Clock::time_point> Keepalive::tick(Clock::time_point now) {
     const std::lock_guard<std::mutex> lock(mutex_);
     return tick_locked(now);
@@ -87,6 +100,11 @@ std::optional<Keepalive::Clock::time_point> Keepalive::tick_locked(Clock::time_p
     std::optional<Clock::time_point> next;
     for (auto &fed : fed_) {
         if (fed.done) {
+            continue;
+        }
+        if (fed.held && fed.next_due <= now) {
+            // Due during a call: look again shortly, as the call may not feed it.
+            next = next ? std::min(*next, now + kHeldRetry) : now + kHeldRetry;
             continue;
         }
         if (fed.next_due <= now) {

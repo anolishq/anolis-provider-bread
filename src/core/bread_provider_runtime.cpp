@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -357,7 +358,10 @@ sdk::AdapterCallResult BreadProviderRuntime::call(const std::string& device_id, 
         return sdk::call_not_found("unknown device_id");
     }
     const bool leased = watchdog::uses_lease(*device);
-    if (!leased) {
+    std::optional<runtime::KeepaliveHold> hold;
+    if (leased) {
+        hold.emplace(device_id);
+    } else {
         runtime::note_contact(device_id);
     }
     // The SDK already resolved §6.2 (function_id is final); verify it exists.

@@ -31,6 +31,9 @@ namespace anolis_provider_bread::watchdog {
 /** @brief How long after arming the keepalive gives up on the runtime. */
 inline constexpr std::chrono::milliseconds kKeepaliveCap{30000};
 
+/** @brief How soon a feed that came due during a call is tried again. */
+inline constexpr std::chrono::milliseconds kHeldRetry{5};
+
 class Keepalive {
 public:
     using Clock = std::chrono::steady_clock;
@@ -53,6 +56,14 @@ public:
     void contacted(const std::string &device_id, Clock::time_point now = Clock::now());
 
     /**
+     * @brief Send `device_id` nothing until release(). Returns once a feed under
+     * way has finished. A leased device is fed with a SET, and one between a
+     * call's SET and its GET_ACK would make the call look unconfirmed (#306).
+     */
+    void hold(const std::string &device_id);
+    void release(const std::string &device_id);
+
+    /**
      * @brief Feed every device due at `now`. Returns when the next one is due,
      * or nullopt once every device has been contacted or the cap has passed.
      */
@@ -64,8 +75,10 @@ private:
         Clock::duration interval;
         Clock::time_point next_due;
         bool done = false;
+        bool held = false;
     };
 
+    void set_held(const std::string &device_id, bool held);
     std::optional<Clock::time_point> tick_locked(Clock::time_point now);
     void run();
 

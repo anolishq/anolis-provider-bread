@@ -340,4 +340,18 @@ void note_contact(const std::string &device_id) {
     }
 }
 
+KeepaliveHold::KeepaliveHold(std::string device_id) : device_id_(std::move(device_id)) {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_keepalive) {
+        g_keepalive->hold(device_id_);
+    }
+}
+
+KeepaliveHold::~KeepaliveHold() {
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_keepalive) {
+        g_keepalive->release(device_id_);
+    }
+}
+
 }  // namespace anolis_provider_bread::runtime
