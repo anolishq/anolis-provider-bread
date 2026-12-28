@@ -44,6 +44,15 @@ commit messages only.
 
 ### Fixed
 
+- With `command_watchdog_lease`, a command sent before the device's first applied
+  one could be reported as failed although the device applied it:
+  `unconfirmed: the device counted another command`. A device that recovered in
+  that time could be left in FAULT with `safe outputs not set`. The start-up
+  keepalive's own SET_WATCHDOG could come between a command and its
+  confirmation. It now goes before or after (#306). A slow call delays it by as
+  long as the call takes, so on a bus where reads time out, a
+  `command_watchdog_ms` below about 900 can trip before the first applied
+  command.
 - When the provider starts but cannot serve its bus, `GetHealth` gives the
   reason in `provider.message`, such as an unmet `i2c.bus_present` (#298). The
   SDK replaced it with `startup degraded: N of N devices failed to initialize`.

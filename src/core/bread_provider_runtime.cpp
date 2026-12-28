@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -338,6 +339,11 @@ sdk::AdapterReadResult BreadProviderRuntime::read(const std::string& device_id,
     // adapter (should_include / is_default_signal), not here.
     AdapterReadResult br = adapter_for(device->type).read_signals(*session, *device, signal_ids);
     if (br.ok) {
+        // A recovery sends confirmed SETs, which a lease's feed must not split.
+        std::optional<runtime::KeepaliveHold> hold;
+        if (watchdog::uses_lease(*device)) {
+            hold.emplace(device_id);
+        }
         const bool recovered = handle_recovery(session, *device, state.config);
         refresh_watchdog(*session, *device, state, recovered);
     }
@@ -357,7 +363,10 @@ sdk::AdapterCallResult BreadProviderRuntime::call(const std::string& device_id, 
         return sdk::call_not_found("unknown device_id");
     }
     const bool leased = watchdog::uses_lease(*device);
-    if (!leased) {
+    std::optional<runtime::KeepaliveHold> hold;
+    if (leased) {
+        hold.emplace(device_id);
+    } else {
         runtime::note_contact(device_id);
     }
     // The SDK already resolved §6.2 (function_id is final); verify it exists.

@@ -121,4 +121,20 @@ crumbs::Session *session();
  */
 void note_contact(const std::string &device_id);
 
+/**
+ * @brief Keeps the keepalive from feeding `device_id` while this lives, so
+ * that a feed cannot come between a SET and its GET_ACK (#306). One already
+ * due is sent first. Do not nest: the inner one's end releases the device.
+ */
+class KeepaliveHold {
+public:
+    explicit KeepaliveHold(std::string device_id);
+    ~KeepaliveHold();
+    KeepaliveHold(const KeepaliveHold &) = delete;
+    KeepaliveHold &operator=(const KeepaliveHold &) = delete;
+
+private:
+    std::string device_id_;
+};
+
 }  // namespace anolis_provider_bread::runtime

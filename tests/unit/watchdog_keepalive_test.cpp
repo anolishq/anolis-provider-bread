@@ -195,6 +195,51 @@ TEST_F(KeepaliveTest, FeedsALeaseWithSetWatchdog) {
     }
 }
 
+// #306: a call holds its own device's feed, not the others', and a feed that
+// came due meanwhile goes out as soon as the call is over.
+TEST_F(KeepaliveTest, AHeldDeviceIsFedAgainOnceReleasedAndTheOthersThroughout) {
+    const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
+    Keepalive keepalive(*session_, devices_, milliseconds{30000}, armed);
+
+    keepalive.hold("dcmt0", armed);
+    for (Clock::time_point now = armed; now <= armed + milliseconds{1000}; now += milliseconds{5}) {
+        const auto next = keepalive.tick(now);
+        ASSERT_TRUE(next.has_value()) << "a held device ended the keepalive";
+        EXPECT_GT(*next, now);
+    }
+    EXPECT_TRUE(transport_->sent_to(kDcmt).empty());
+    EXPECT_FALSE(transport_->sent_to(kRlht).empty());
+
+    keepalive.release("dcmt0");
+    keepalive.tick(armed + milliseconds{1005});
+    EXPECT_EQ(transport_->sent_to(kDcmt).size(), 1U);
+}
+
+// #306: calls one after another, with no moment between them for the
+// keepalive's own thread, must not keep a leased device from being fed.
+TEST_F(KeepaliveTest, BackToBackHoldsDoNotKeepTheFeedOut) {
+    auto leased = make_device("dcmt0", DeviceType::Dcmt, kDcmt, DCMT_CAP_CMD_WATCHDOG | DCMT_CAP_WATCHDOG_LEASE, 400);
+    leased.command_watchdog_lease = true;
+    const Clock::time_point armed = Clock::time_point{} + std::chrono::hours{1};
+    Keepalive keepalive(*session_, {leased}, milliseconds{30000}, armed);
+
+    constexpr milliseconds kCall{50};
+    Clock::time_point last_fed = armed;
+    std::size_t fed = 0;
+    for (Clock::time_point now = armed; now <= armed + milliseconds{2000}; now += kCall) {
+        keepalive.hold("dcmt0", now);
+        if (const auto count = transport_->sent_to(kDcmt).size(); count != fed) {
+            fed = count;
+            last_fed = now;
+        }
+        EXPECT_LE(now - last_fed, milliseconds{100} + kCall);  // its interval and one call
+        keepalive.tick(now + kCall / 2);                       // during the call
+        EXPECT_EQ(transport_->sent_to(kDcmt).size(), fed) << "fed during a call";
+        keepalive.release("dcmt0");
+    }
+    EXPECT_GE(fed, 13U);
+}
+
 // #217: the setting without the capability is not a lease, so the keepalive
 // polls as before; a 2-byte SET_WATCHDOG would clear a trip on firmware
 // without the latching trip.
