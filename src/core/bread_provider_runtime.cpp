@@ -147,7 +147,6 @@ sdk::ProviderMetadata BreadProviderRuntime::metadata() const {
     meta.protocol_version = "v1";
     // The SDK's handle_hello injects transport + max_frame_bytes; supply only
     // bread's extra advertisements (preserves the pre-migration Hello metadata).
-    meta.hello_extra["supports_wait_ready"] = "true";
     meta.hello_extra["inventory_mode"] = runtime::snapshot().inventory_mode;
     return meta;
 }

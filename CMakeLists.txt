@@ -11,10 +11,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(CTest)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Warnings.cmake)
 
-# ThreadSanitizer (TSAN) — data-race detection. bread is single-threaded today
-# (inline-mutex crumbs::Session, synchronous i2c on the dispatch thread), so TSAN
-# finds little now; the lane is forward-looking for the planned worker-thread
-# i2c-serialization convergence. Deps are rebuilt with TSAN via x64-linux-tsan.
+# ThreadSanitizer (TSAN) — data-race detection. The SDK's device thread runs the
+# handlers and the watchdog keepalive has a thread of its own; they share the
+# crumbs::Session. Deps are rebuilt with TSAN via x64-linux-tsan.
 option(ENABLE_TSAN "Enable ThreadSanitizer for data race detection" OFF)
 
 if(ENABLE_TSAN)
@@ -63,8 +62,8 @@ include(FetchContent)
 # tarball); local dev overrides with -DFETCHCONTENT_SOURCE_DIR_ANOLIS_PROVIDER_SDK=<path>.
 FetchContent_Declare(
     anolis_provider_sdk
-    URL https://github.com/anolishq/anolis-provider-sdk/releases/download/v0.7.0/anolis-provider-sdk-0.7.0-source.tar.gz
-    URL_HASH SHA256=3129a38cb9f1a87c48c2450ec376eecdcf423c3c162954e6e629ed7673f01701
+    URL https://github.com/anolishq/anolis-provider-sdk/releases/download/v0.9.0/anolis-provider-sdk-0.9.0-source.tar.gz
+    URL_HASH SHA256=74b15bdae9318dbe4c63964b42f1525113f6d2ceb84766e5e9d809af3e394155
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
 )
 FetchContent_MakeAvailable(anolis_provider_sdk)

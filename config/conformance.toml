@@ -6,3 +6,11 @@
 provider_name = "anolis-provider-bread"
 has_mock_devices = true
 conformance_level = 2
+
+# The §8.4 expired-deadline probe: set_open_loop changes the PWM the mock board
+# applies, which starts at 0.
+[deadline_probe]
+device = "dcmt0"
+function = "set_open_loop"
+signal = "motor1_value"
+args = { motor1_pwm = 50 }
