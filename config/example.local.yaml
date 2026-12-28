@@ -51,9 +51,11 @@ devices:
     # After each start bread itself feeds an armed device, for at most 30 s,
     # until the runtime first reads or calls it; with command_watchdog_lease,
     # until it first applies an actuating command. In that time the watchdog
-    # does not stop a device that nothing controls. By default its outputs are
-    # off by then. With provider.outputs_on_startup: leave they keep what they
-    # had, and can run for 30 s plus this timeout.
+    # does not stop a device that nothing controls. By default bread has turned
+    # its outputs off by then, unless device health says safe_outputs is not
+    # set. With provider.outputs_on_startup: leave, or when that failed, outputs
+    # that were on stay on: for 30 s plus this timeout if the runtime never
+    # contacts the device, and without the lease for as long as it is polled.
     command_watchdog_ms: 5000
     # true arms it as a commands-only lease on firmware that advertises
     # WATCHDOG_LEASE: polls no longer feed it, only actuating commands do, so
