@@ -17,9 +17,7 @@ commit messages only.
 
 - Provider SDK 0.9.0 and with it anolis-protocol 1.11.0. Reads, calls and
   startup run on one device thread of their own, still one at a time and in
-  arrival order. If the runtime stops reading replies, the provider exits at the
-  next request or when its input closes, not at once, and runs nothing more. It
-  does not offer capability `will`.
+  arrival order. The provider does not offer capability `will`.
 - A release appears only once all its files are attached. It used to be
   published first, and `SHA256SUMS` left out the arm64 tarball until a later
   step replaced it, so an arm64 install in between failed.
