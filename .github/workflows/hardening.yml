@@ -1,11 +1,9 @@
 name: Hardening
 
 # Memory-safety / data-race hardening for provider-bread.
-#   - tsan:     ThreadSanitizer over the unit tests. bread is single-threaded
-#               today (inline-mutex crumbs::Session), so TSAN finds little now;
-#               the lane is forward-looking for the planned worker-thread
-#               i2c-serialization convergence (audit §6.9). Valgrind carries the
-#               present-day value.
+#   - tsan:     ThreadSanitizer over the unit tests, which run the watchdog
+#               keepalive's thread against reads and calls. They do not enter
+#               the SDK's run_loop, so its device thread is not covered.
 #   - valgrind: shared org leak-check over `--check-config` (config load).
 # Both fail only on a real (first-party) finding; third-party false positives
 # are scoped in tsan.supp / valgrind.supp (first run per change = triage pass).

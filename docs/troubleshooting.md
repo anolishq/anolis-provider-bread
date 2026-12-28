@@ -45,10 +45,8 @@ A valid config prints `[INFO] Config valid: ...` and exits with code 0.
 Applies only when `hardware.bus_path` is a real device node (not a `mock://...` path).
 The provider does not exit. It stays up with no devices, reports itself not ready, and
 says why in the log and in its WaitReady diagnostics (`host_check`, `host_unmet`,
-`startup_message`). Its provider health is `DEGRADED`, with the message
-`startup degraded: N of N devices failed to initialize` when devices are configured
-and the reason itself when none are. Every configured device shows as missing with
-that reason.
+`startup_message`). Its provider health is `DEGRADED`, with the reason as the
+message. Every configured device shows as missing with that reason.
 
 Before opening the bus it checks what the bus needs from the host (executable
 profile v1 §6). An unmet requirement logs:
