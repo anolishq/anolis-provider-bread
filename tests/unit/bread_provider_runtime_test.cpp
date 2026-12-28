@@ -12,6 +12,7 @@
 
 #include "anolis/deviceprovider/v1/health.pb.h"
 #include "anolis/deviceprovider/v1/status.pb.h"
+#include "anolis/provider_sdk/handlers.hpp"
 #include "anolis/provider_sdk/host_check.hpp"
 #include "anolis/provider_sdk/result.hpp"
 #include "config/provider_config.hpp"
@@ -77,7 +78,13 @@ TEST(BreadProviderRuntimeTest, InventoryAndMetadata) {
     const auto meta = rt.metadata();
     EXPECT_EQ(meta.name, "anolis-provider-bread");
     EXPECT_EQ(meta.protocol_version, "v1");
-    EXPECT_EQ(meta.hello_extra.at("supports_wait_ready"), "true");
+    // The SDK advertises it; without it the runtime skips WaitReady, where
+    // discovery runs.
+    adpp::HelloRequest request;
+    request.set_protocol_version("v1");
+    adpp::Response hello;
+    anolis::provider_sdk::handlers::handle_hello(request, hello, rt);
+    EXPECT_EQ(hello.hello().metadata().at("supports_wait_ready"), "true");
     EXPECT_TRUE(meta.hello_extra.contains("inventory_mode"));
 
     EXPECT_TRUE(rt.has_device("rlht0"));
@@ -561,6 +568,14 @@ TEST(BreadProviderRuntimeTest, MissingBusStaysUpNotReady) {
     EXPECT_EQ(*health.state, adpp::ProviderHealth::STATE_DEGRADED);
     ASSERT_TRUE(health.message.has_value());
     EXPECT_NE(health.message->find("i2c.bus_present"), std::string::npos) << *health.message;
+
+    // What the runtime gets: the SDK computes DEGRADED from the missing devices
+    // too, and must not replace the reason with its own (#298).
+    adpp::Response response;
+    anolis::provider_sdk::handlers::handle_get_health({}, response, rt);
+    const auto& provider = response.get_health().provider();
+    EXPECT_EQ(provider.state(), adpp::ProviderHealth::STATE_DEGRADED);
+    EXPECT_NE(provider.message().find("i2c.bus_present"), std::string::npos) << provider.message();
 
     anolis_provider_bread::runtime::reset();
 }

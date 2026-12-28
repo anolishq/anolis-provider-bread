@@ -63,8 +63,8 @@ include(FetchContent)
 # tarball); local dev overrides with -DFETCHCONTENT_SOURCE_DIR_ANOLIS_PROVIDER_SDK=<path>.
 FetchContent_Declare(
     anolis_provider_sdk
-    URL https://github.com/anolishq/anolis-provider-sdk/releases/download/v0.7.0/anolis-provider-sdk-0.7.0-source.tar.gz
-    URL_HASH SHA256=3129a38cb9f1a87c48c2450ec376eecdcf423c3c162954e6e629ed7673f01701
+    URL https://github.com/anolishq/anolis-provider-sdk/releases/download/v0.9.0/anolis-provider-sdk-0.9.0-source.tar.gz
+    URL_HASH SHA256=74b15bdae9318dbe4c63964b42f1525113f6d2ceb84766e5e9d809af3e394155
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
 )
 FetchContent_MakeAvailable(anolis_provider_sdk)

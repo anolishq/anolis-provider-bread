@@ -15,6 +15,9 @@ commit messages only.
 
 ### Changed
 
+- Provider SDK 0.9.0 and with it anolis-protocol 1.11.0. Reads, calls and
+  startup run on one device thread of their own, still one at a time and in
+  arrival order. The provider does not offer capability `will`.
 - A release appears only once all its files are attached. It used to be
   published first, and `SHA256SUMS` left out the arm64 tarball until a later
   step replaced it, so an arm64 install in between failed.
@@ -41,6 +44,9 @@ commit messages only.
 
 ### Fixed
 
+- When the provider starts but cannot serve its bus, `GetHealth` gives the
+  reason in `provider.message`, such as an unmet `i2c.bus_present` (#298). The
+  SDK replaced it with `startup degraded: N of N devices failed to initialize`.
 - RLHT `set_setpoints` now declares and enforces a minimum of -3276.7 C
   per setpoint, not -3276.8. -3276.8 is deci -32768, `BREAD_INVALID_I16`,
   the "no reading" sentinel, so a setpoint sent at the old minimum read back
