@@ -771,6 +771,35 @@ TEST(BreadProviderRuntimeTest, ADeviceThatRecoversIsDrivenSafeAgain) {
     EXPECT_EQ(metric(rt.device_health("dcmt0"), "safe_outputs"), "set");
 }
 
+// #306: a recovery drives the outputs safe with confirmed SETs, which a
+// lease's feed split too: the device was left in FAULT, "safe outputs not set".
+TEST(BreadProviderRuntimeTest, AKeepaliveFeedNeverSplitsARecoverysSafeOutputs) {
+    auto config = make_mock_config();
+    config.devices[1].command_watchdog_ms = 4;  // dcmt0: fed every 1 ms
+    config.devices[1].command_watchdog_lease = true;
+    anolis_provider_bread::runtime::reset();
+    anolis_provider_bread::runtime::initialize(config);
+    anolis_provider_bread::BreadProviderRuntime rt;
+
+    const ClogCapture quiet;
+    int recovered = 0;
+    std::string not_set;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds{1000};
+    while (std::chrono::steady_clock::now() < until && not_set.empty()) {
+        anolis_provider_bread::crumbs::RawFrame frame;
+        ASSERT_FALSE(anolis_provider_bread::runtime::session()->query_read(0x09, 0x7E, frame));
+        ASSERT_TRUE(rt.read("dcmt0", {}).ok);  // the recovery
+        ++recovered;
+        const std::string outputs = metric(rt.device_health("dcmt0"), "safe_outputs");
+        if (outputs != "set") {
+            not_set = outputs;
+        }
+    }
+    EXPECT_EQ(not_set, "") << "at recovery " << recovered;
+
+    anolis_provider_bread::runtime::reset();
+}
+
 TEST(BreadProviderRuntimeTest, LeaveDoesNotTouchADeviceThatRecovers) {
     anolis_provider_bread::runtime::reset();
     auto config = make_mock_config();

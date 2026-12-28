@@ -64,17 +64,38 @@ void Keepalive::contacted(const std::string &device_id, Clock::time_point now) {
     }
 }
 
-void Keepalive::hold(const std::string &device_id) { set_held(device_id, true); }
+void Keepalive::hold(const std::string &device_id, Clock::time_point now) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    for (auto &fed : fed_) {
+        if (fed.device.descriptor.device_id() != device_id) {
+            continue;
+        }
+        if (!fed.done && !capped_ && now < deadline_ && fed.next_due <= now) {
+            feed(fed, now);
+        }
+        fed.held = true;
+    }
+}
 
-void Keepalive::release(const std::string &device_id) { set_held(device_id, false); }
-
-void Keepalive::set_held(const std::string &device_id, bool held) {
+void Keepalive::release(const std::string &device_id) {
     const std::lock_guard<std::mutex> lock(mutex_);
     for (auto &fed : fed_) {
         if (fed.device.descriptor.device_id() == device_id) {
-            fed.held = held;
+            fed.held = false;
         }
     }
+}
+
+void Keepalive::feed(Fed &fed, Clock::time_point now) {
+    // Under a commands-only lease a poll feeds nothing, and re-sending
+    // SET_WATCHDOG is the keepalive (bread_watchdog.h).
+    if (uses_lease(fed.device)) {
+        (void)send_set_watchdog(session_, fed.device);
+    } else {
+        WatchdogStatus ignored;
+        (void)query_status(session_, fed.device, ignored);
+    }
+    fed.next_due = now + fed.interval;
 }
 
 std::optional<Keepalive::Clock::time_point> Keepalive::tick(Clock::time_point now) {
@@ -108,15 +129,7 @@ std::optional<Keepalive::Clock::time_point> Keepalive::tick_locked(Clock::time_p
             continue;
         }
         if (fed.next_due <= now) {
-            // Under a commands-only lease a poll feeds nothing, and re-sending
-            // SET_WATCHDOG is the keepalive (bread_watchdog.h).
-            if (uses_lease(fed.device)) {
-                (void)send_set_watchdog(session_, fed.device);
-            } else {
-                WatchdogStatus ignored;
-                (void)query_status(session_, fed.device, ignored);
-            }
-            fed.next_due = now + fed.interval;
+            feed(fed, now);
         }
         next = next ? std::min(*next, fed.next_due) : fed.next_due;
     }

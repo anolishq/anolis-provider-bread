@@ -56,11 +56,14 @@ public:
     void contacted(const std::string &device_id, Clock::time_point now = Clock::now());
 
     /**
-     * @brief Send `device_id` nothing until release(). Returns once a feed under
-     * way has finished. A leased device is fed with a SET, and one between a
-     * call's SET and its GET_ACK would make the call look unconfirmed (#306).
+     * @brief Send `device_id` nothing until release(). A leased device is fed
+     * with a SET, and one between another SET and its GET_ACK would make that
+     * SET look unconfirmed (#306).
+     *
+     * A feed already due is sent first, so calls one after another cannot keep
+     * the feed out: the device goes without for at most its interval and one hold.
      */
-    void hold(const std::string &device_id);
+    void hold(const std::string &device_id, Clock::time_point now = Clock::now());
     void release(const std::string &device_id);
 
     /**
@@ -78,7 +81,7 @@ private:
         bool held = false;
     };
 
-    void set_held(const std::string &device_id, bool held);
+    void feed(Fed &fed, Clock::time_point now);
     std::optional<Clock::time_point> tick_locked(Clock::time_point now);
     void run();
 

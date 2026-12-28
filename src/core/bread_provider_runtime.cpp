@@ -339,6 +339,11 @@ sdk::AdapterReadResult BreadProviderRuntime::read(const std::string& device_id,
     // adapter (should_include / is_default_signal), not here.
     AdapterReadResult br = adapter_for(device->type).read_signals(*session, *device, signal_ids);
     if (br.ok) {
+        // A recovery sends confirmed SETs, which a lease's feed must not split.
+        std::optional<runtime::KeepaliveHold> hold;
+        if (watchdog::uses_lease(*device)) {
+            hold.emplace(device_id);
+        }
         const bool recovered = handle_recovery(session, *device, state.config);
         refresh_watchdog(*session, *device, state, recovered);
     }

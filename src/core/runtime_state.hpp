@@ -123,7 +123,8 @@ void note_contact(const std::string &device_id);
 
 /**
  * @brief Keeps the keepalive from feeding `device_id` while this lives, so
- * that a feed cannot come between a call's SET and its GET_ACK (#306).
+ * that a feed cannot come between a SET and its GET_ACK (#306). One already
+ * due is sent first. Do not nest: the inner one's end releases the device.
  */
 class KeepaliveHold {
 public:
