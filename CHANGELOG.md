@@ -33,6 +33,11 @@ commit messages only.
   mode, as Slice_RLHT does since feastorg/Slice_RLHT#95, so a readback after
   the heater is turned off shows 0. A SET_MODE open while already open leaves
   them.
+- A release fails when a binary lacks the hardening its compiler adds by
+  default: a position-independent executable, full RELRO, a non-executable
+  stack, the stack protector and fortified libc calls (anolishq/anolis#97).
+  The released binaries have all of these. The dry run on a pull request
+  checks them too.
 
 ### Fixed
 
