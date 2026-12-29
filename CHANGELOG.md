@@ -13,6 +13,26 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-28
+
+A minor release, because a setpoint 0.17.0 accepted is now refused. It works
+with the same firmware as 0.17.0 (RLHT module major 1, DCMT major 5), and a
+configuration written for 0.17.0 loads unchanged.
+
+Upgrade notes:
+
+- RLHT `set_setpoints` refuses -3276.8 C, which is the "no reading" sentinel and
+  not a temperature. The lowest setpoint is now -3276.7 C (#285).
+- With `command_watchdog_lease`, the start-up keepalive no longer makes the first
+  command to a device look failed when the device applied it (#306). A slow call
+  now delays the keepalive, so on a bus where reads time out a short
+  `command_watchdog_ms` can trip before the first applied command. Set it above
+  about 4 x (`retry_count` + 1) x (`timeout_ms` + `query_delay_us` / 1000). That
+  is 1320 ms at the default bus settings, and 2640 ms at 150 ms, 15000 us and 3
+  retries. It allows for the longest case I timed, an RLHT that recovers.
+- A mock check that sets a positive RLHT setpoint in open loop is now refused as
+  `WRONG_MODE`, as the real board refuses it (#281).
+
 ### Changed
 
 - Provider SDK 0.9.0 and with it anolis-protocol 1.11.0. Reads, calls and
@@ -50,9 +70,9 @@ commit messages only.
   that time could be left in FAULT with `safe outputs not set`. The start-up
   keepalive's own SET_WATCHDOG could come between a command and its
   confirmation. It now goes before or after (#306). A slow call delays it by as
-  long as the call takes, so on a bus where reads time out, a
-  `command_watchdog_ms` below about 900 can trip before the first applied
-  command.
+  long as the call takes, so on a bus where reads time out, a short
+  `command_watchdog_ms` can trip before the first applied command. The upgrade
+  notes say how short.
 - When the provider starts but cannot serve its bus, `GetHealth` gives the
   reason in `provider.message`, such as an unmet `i2c.bus_present` (#298). The
   SDK replaced it with `startup degraded: N of N devices failed to initialize`.
