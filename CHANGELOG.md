@@ -27,9 +27,9 @@ Upgrade notes:
   command to a device look failed when the device applied it (#306). A slow call
   now delays the keepalive, so on a bus where reads time out a short
   `command_watchdog_ms` can trip before the first applied command. Set it above
-  about 2.7 x (`retry_count` + 1) x (`timeout_ms` + `query_delay_us` / 1000).
-  That is 900 ms at the default bus settings, and 1800 ms at 150 ms, 15000 us
-  and 3 retries.
+  about 4 x (`retry_count` + 1) x (`timeout_ms` + `query_delay_us` / 1000). That
+  is 1320 ms at the default bus settings, and 2640 ms at 150 ms, 15000 us and 3
+  retries. It allows for the longest case I timed, an RLHT that recovers.
 - A mock check that sets a positive RLHT setpoint in open loop is now refused as
   `WRONG_MODE`, as the real board refuses it (#281).
 
