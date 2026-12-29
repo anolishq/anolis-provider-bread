@@ -13,6 +13,24 @@ commit messages only.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-28
+
+A minor release, because a setpoint 0.17.0 accepted is now refused. It works
+with the same firmware as 0.17.0 (RLHT module major 1, DCMT major 5), and a
+configuration written for 0.17.0 loads unchanged.
+
+Upgrade notes:
+
+- RLHT `set_setpoints` refuses -3276.8 C, which is the "no reading" sentinel and
+  not a temperature. The lowest setpoint is now -3276.7 C (#285).
+- With `command_watchdog_lease`, the first command to a device after a start is
+  no longer reported as failed when the device applied it (#306). A slow call now
+  delays the start-up keepalive. On a bus where reads time out, a
+  `command_watchdog_ms` below about 900 can trip before the first applied
+  command, so set it higher there.
+- A mock check that sets a positive RLHT setpoint in open loop is now refused as
+  `WRONG_MODE`, as the real board refuses it (#281).
+
 ### Changed
 
 - Provider SDK 0.9.0 and with it anolis-protocol 1.11.0. Reads, calls and
